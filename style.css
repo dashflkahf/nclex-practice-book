@@ -598,3 +598,33 @@ input[type="search"]{-webkit-appearance:none;appearance:none}
 .other-runs summary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:38px;color:var(--sub);font-size:14px;font-weight:550}
 .other-runs>div{margin-top:7px}
 .archive-line{background:var(--sun);color:#7b421f;margin:6px 0 15px;padding:8px 11px;border-radius:11px}
+.term-options{display:flex;gap:8px;align-items:center;margin:0 0 12px}
+.term-options button{min-width:0;padding:7px 12px;border-radius:12px;min-height:38px;flex:1;background:#fff;border:1px solid var(--line);font-size:14px;color:var(--sub)}
+.term-options button.on{color:var(--dark);background:var(--mint);border-color:#b4d7c6}
+.term .split>div{min-width:0}
+.compact-line{margin-top:-7px}
+.compact-line summary{min-height:40px}
+.compact-line .zhline{margin:2px 0}
+@media(max-width:370px){.term-options button{padding-inline:7px}}
+.wordflag{background:#e8f4ee;color:#176055;border-color:#cfe4da}
+.notelines .word-mark{border-color:#5b9784;background:#eff8f2}
+.notelines .word-mark b{color:#1a6152}
+.notelines .word-mark mark{padding-block:1px}
+.smallrow .tools .minilink{min-height:40px;padding-inline:8px}
+.options-note{font-size:13px;font-weight:450;color:var(--muted)}
+.sentence-start{margin:3px 0 15px;display:flex;padding:15px 16px;gap:12px}
+.sentence-start small{line-height:1.55;font-size:13px}
+.sentence-card{margin-block:20px;padding:19px;background:var(--mint2);border-radius:16px}
+.sentence-card>.eng{font-size:calc(19px * var(--eng-scale));font-weight:530;margin:10px 0 18px}
+.sentence-card summary{color:var(--green);font-size:15px;font-weight:580;display:flex;gap:8px;align-items:center;min-height:43px;border-top:1px solid #d5e7d9;padding-top:8px}
+.sentence-card summary svg:last-child{margin-left:auto}
+.sentence-card details[open]>summary svg:first-child{transform:none}
+.sentence-card .readtip{background:#fff;margin-bottom:0}
+.sentence-card .seg i{background:#fff}
+.view-history{margin-top:17px}
+.soft:disabled{color:#668179;background:#eff3ef}
+@media(max-width:344px){
+ .color-bank .moduletext small{font-size:10px}
+ .module{gap:6px;padding-inline:7px}
+ .moduletext small{letter-spacing:-.045em}
+}
