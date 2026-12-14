@@ -592,3 +592,9 @@ select:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 input[type="search"]{-webkit-appearance:none;appearance:none}
 @media(min-width:660px){.post-block .chipset{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:364px){.room{display:none}.tight{display:inline}}
+.readtip{font-size:15px;line-height:1.75;color:#384f45;background:#f8f7ef;border-radius:12px;padding:12px 15px;margin-bottom:16px}
+.readtip b{display:inline-block;font-size:13px;font-weight:650;letter-spacing:.02em;color:#96562d;margin-right:8px}
+.hist-gloss{font-size:13.5px;line-height:1.5;color:var(--green);font-weight:500;overflow-wrap:anywhere}
+.other-runs summary{display:flex;align-items:center;justify-content:center;gap:7px;min-height:38px;color:var(--sub);font-size:14px;font-weight:550}
+.other-runs>div{margin-top:7px}
+.archive-line{background:var(--sun);color:#7b421f;margin:6px 0 15px;padding:8px 11px;border-radius:11px}

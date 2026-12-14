@@ -3,7 +3,13 @@
 const data = JSON.parse(document.getElementById('study-data').textContent);
 const {qs,classes,ask,refs,vocab}=data;
 const index = list => Object.fromEntries(list.map(x=>[x.id,x]));
-const Q=index(qs), C=index(classes), W=index(vocab);
+const latest=index(qs), C=index(classes), W=index(vocab);
+const archived=index(qs.map(q=>{
+ const patch=data.old?.[q.id];
+ return patch?{...q,...patch,ops:q.ops.map((op,i)=>patch.ops[i]||op)}:q;
+}));
+const edition=data.edition||1;
+let Q=latest;
 const byChapter=Object.fromEntries(classes.map(c=>[c.id,qs.filter(q=>q.section===c.id)]));
 const $=(s,e=document)=>e.querySelector(s);
 const shell=$('#shell'), sheet=$('#sheet'), file=$('#import-file');
@@ -100,7 +106,7 @@ function openSheet(title,content,kind='generic',keep=false){
  document.body.classList.add('modal');
  $('.sheetbody',sheet).scrollTop=prev;
 }
-function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal');sheetState='';help=null;}
+function closeSheet(){if(sheet.open)sheet.close();document.body.classList.remove('modal');sheetState='';help=null;cardSource=null;editCard=null;}
 sheet.addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientY<r.top||e.clientX<r.left||e.clientX>r.right||e.clientY>r.bottom)closeSheet()}});
 const navs=[['home','首页'],['bank','题库'],['en','英语'],['errors','错题'],['create','制卡']];
@@ -158,13 +164,18 @@ function courseRow(c,simple=false){
  const code={A:'专',S:'系',C:'例',D:'算'}[c.type];
  return btn(`<span class="courseid tone-${c.type}">${simple?code:''}${String(+c.id.slice(1)).padStart(2,'0')}</span><span class="courseinfo"><span class="split"><strong>${enc(c.name)}</strong><span class="num">${n}<small> / ${c.n}</small></span></span>${!simple&&c.en?`<span class="enlabel" lang="en">${enc(c.en)} · <span class="percent">${c.percent}</span></span>`:''}${bar(n,c.n)}</span>${ic('go',17)}`,'course','course',c.id)
 }
+function pendingRuns(runs){
+ if(!runs.length)return '';
+ const rows=runs.map((r,i)=>btn(`<span>${ic('history',18)} ${resumeInfo(r)}</span><b>续做 ${ic('go',15)}</b>`,'resume','resume',i));
+ return `<div class="stack gap8">${rows[0]}${rows.length>1?`<details class="other-runs"><summary>其他暂停的练习 · ${rows.length-1} ${ic('down',16)}</summary><div class="stack gap8">${rows.slice(1).join('')}</div></details>`:''}</div>`;
+}
 function bank(){
  const t=s.bankTab,chapter=classes.filter(k=>k.type===t);
  const n=chapter.reduce((a,b)=>a+prog(b.id),0),d=chapter.reduce((a,b)=>a+b.n,0);
  const historyRuns=[s.run,...s.paused].filter(Boolean);
  return `<main class="wrap narrow">
  ${title('临床题库','188 道临床题 · 12 类计算 · 96 道换数练习',ib('info','题库说明与来源','sources'))}
- ${historyRuns.length?`<div class="stack gap8">${historyRuns.map((r,i)=>btn(`<span>${ic('history',18)} ${resumeInfo(r)}</span><b>续做 ${ic('go',15)}</b>`,'resume','resume',i)).join('')}</div>`:''}
+ ${pendingRuns(historyRuns)}
  <div class="mixrow">${btn(ic('shuffle',24)+'<span><b>综合练习</b><small>优先未做 · 可选题量</small></span>'+ic('go',18),'mix','mixbtn')}${btn(ic('grid',24)+'<span><b>按题号选题</b><small>查看每道题的进度</small></span>'+ic('go',18),'lookup','mixbtn alt')}</div>
  ${tabs([['A','考纲专项'],['S','系统情境'],['C','连续病例'],['D','护理计算']],t,'bankTab','tabs tab4')}
  <div class="split compact"><span>${({A:'八类 · 按 2026 考纲占比分配',S:'12 章 · 每章 8 道情境题',C:'2 例 · 每例 6 问，按时间展开',D:'12 类计算 · 每种 8 组数据'})[t]}</span><b>${n} / ${d}</b></div>
@@ -216,14 +227,14 @@ function startRun(ids,name,kind,section=''){
  if(s.run){
   s.paused=[s.run,...s.paused].filter((r,i,all)=>r.results.length<r.ids.length&&all.findIndex(t=>t.id===r.id)===i&&!(r.kind===kind&&r.ids.join()===ids.join()&&!r.results.length&&!r.field&&!r.picks.length&&!r.reads.length&&!r.flags.length));
  }
- s.run={ids,name,kind,section,id:makeID(),pos:0,results:[],picks:[],field:'',mode:s.fieldMode,reads:[],flags:[],glosses:[],at:Date.now()};
+ s.run={edition,ids,name,kind,section,id:makeID(),pos:0,results:[],picks:[],field:'',mode:s.fieldMode,reads:[],flags:[],glosses:[],at:Date.now()};
  go('quiz');
 }
 function resume(i=0){
  if(i>0){
   const r=s.paused.splice(i-1,1)[0];if(r){if(s.run)s.paused.unshift(s.run);s.run=r}
  }
- if(s.run)go('quiz')
+ if(s.run){s.run.at=Date.now();go('quiz')}
 }
 function clearRun(id){
  if(s.run?.id===id)s.run=s.paused.shift()||null;
@@ -234,7 +245,7 @@ function normalizeAnswer(v){
  return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(x)&&Number.isFinite(+x)?x:'';
 }
 const attemptById=id=>s.history.find(a=>a.id===id);
-const currentQ=()=>s.run&&Q[s.run.ids[s.run.pos]];
+const currentQ=()=>s.run&&(s.run.edition===edition?latest:archived)[s.run.ids[s.run.pos]];
 const currentAttempt=()=>s.run&&attemptById(s.run.results[s.run.pos]);
 const calcField=(r,q)=>!!q.calc&&r.mode;
 const ready=(q,r)=>calcField(r,q)?!!normalizeAnswer(r.field):r.picks.length>0;
@@ -245,7 +256,7 @@ function grade(){
  const v=typed?normalizeAnswer(r.field):null;
  const picks=typed?q.ops.map((o,i)=>Number(o[0].split(' ')[0])===Number(v)?i:-1).filter(i=>i>=0):[...r.picks].sort();
  const ok=typed?Number(v)===Number(q.calc.good):picks.length===answer.length&&picks.every(p=>answer.includes(p));
- const a={id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],tags:[]};
+ const a={edition:r.edition||1,id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],tags:[]};
  r.at=a.date;r.results.push(a.id);s.history.push(a);measure();save();
  render(true);
  const target=$('#verdict');
@@ -254,7 +265,7 @@ function grade(){
 function next(){
  const r=s.run;if(!r||!currentAttempt())return;
  if(r.pos+1>=r.ids.length){s.summary=r;clearRun(r.id);go('summary');return}
- r.pos++;r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];save();render();
+ r.pos++;r.at=Date.now();r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];save();render();
 }
 function reviewHistory(aid){
  const a=attemptById(aid);if(!a)return;
@@ -303,7 +314,7 @@ function detailsAfter(q,a,review=false){
  <section class="post-block"><div class="split"><h3>这题卡在哪里？</h3><span class="muted tiny">可多选 · 自动保存</span></div>
  <div class="chipset">${tags.map((x,i)=>btn((a.tags.includes(i)?ic('check',14):'')+x,'tag','chip '+(a.tags.includes(i)?'on':''),i,chosen(a.tags.includes(i)))).join('')}</div>
  ${reads.length?`<p class="fine">答前用过　${reads.join(' · ')}</p>`:''}
- ${a.glosses.length?`<p class="fine">查过　${a.glosses.map(enc).join(' · ')}</p>`:''}
+ ${a.glosses.length?`<p class="fine">收藏过　${a.glosses.map(enc).join(' · ')}</p>`:''}
  ${a.flags.length?`<div class="notelines">${a.flags.map(flag=>{
   const [id,i]=flag.split(':'),item=parts(Q[id])[Number(i)];if(!item)return '';
   return `<div><b>${ic('bookmark',13,true)} ${id!==q.id?enc(Q[id].time)+' ':''}${partName(Q[id],i)}</b><p lang="en">${enc(item[0])}</p><p>${enc(item[1])}</p></div>`
@@ -329,7 +340,7 @@ function quiz(review=false){
  <div class="qmeta"><span class="pill">${q.calc?num?'计算填空':'计算单选':multi?'多选题':'单选题'}</span>
  <span>${q.id}</span><span class="qorigin">${enc(sectionTitle)}</span>
  ${btn(ic('help',17)+'这句读不懂','help','helpbtn','0')}</div>
- ${caseHistory(q)}
+ ${review&&Q===archived&&data.old?.[q.id]?'<p class="fine archive-line">保留本次作答时的题面。重新练习时会使用修订版。</p>':''}${caseHistory(q)}
  <article class="stem"><p class="eng" lang="en">${enc(q.stem[0])}</p>
  <h1 class="eng ask-en" lang="en">${enc(ask[q.ask].en)}</h1></article>
  ${renderFlags(q,a)}
@@ -386,7 +397,7 @@ function openHelp(tab=0,qid=IDofPage(),line=null){
  inner=`<div class="split"><div class="type-title">${ic('mark',17)} 设问意图</div>${showTag(a.type)}</div>
  <p class="eng callout" lang="en">${a.seg.map(([e])=>enc(e)).join(' <i>/</i> ')}</p>
  <div class="phrases">${a.seg.map(([e,z],i)=>`<div class="seg"><i>${String(i+1).padStart(2,'0')}</i><div><b lang="en">${enc(e)}</b><p>${enc(z)}</p></div></div>`).join('')}</div>
- ${flagBtn(qid,q.sentences.length)}<p class="fine">先弄清问题问的是什么，再回到英文选项。</p>`;
+ <div class="readtip"><b>怎么读</b>${enc(a.tip)}</div>${flagBtn(qid,q.sentences.length)}`;
  }else if(tab===1){
  const ts=termList(q,prior);
  inner=`<p class="muted">点星号保存词义和所在原句。${target.q?'':'此处只解释词义。'}</p><div class="terms">${ts.map(([e,z,ex,line],i)=>{
@@ -586,7 +597,10 @@ function cardFormSave(f){
 function historyRow(a,fromSummary=false){
  const q=Q[a.q];if(!q)return '';
  const why=a.tags.map(i=>tags[i]).join(' · ')||(a.reads.length?'用过读题辅助':a.flags.length?'标记过原句':'');
- return `<div class="historyrow">${btn(`<span class="hist-id ${a.ok?'success':'retry'}">${ic(a.ok?'check':'errors',17)}</span><span class="histcontent"><b>${enc(q.title)} <small>${q.id}</small></b><small>${enc(why||C[q.section].name)} · ${fmtDate(a.date)}</small></span>${ic('go',16)}`,'history','histbtn',a.id)}${!fromSummary&&s.resultTab==='todo'?btn('重练','one','soft tinybtn',q.id):''}</div>`
+ const lexicon=a.edition===edition?latest:archived;
+ const where=[...new Set(a.flags.map(k=>{const [id,i]=k.split(':');return (id!==a.q?lexicon[id].time+' ':'')+partName(lexicon[id],i)}))];
+ const detail=a.glosses.length||where.length?`<span class="hist-gloss">${enc(where.slice(0,2).join('、'))}${a.glosses.length&&where.length?' · ':''}${enc(a.glosses.slice(0,2).join(' / '))}${where.length>2||a.glosses.length>2?' …':''}</span>`:'';
+ return `<div class="historyrow">${btn(`<span class="hist-id ${a.ok?'success':'retry'}">${ic(a.ok?'check':'errors',17)}</span><span class="histcontent"><b>${enc(q.title)} <small>${q.id}</small></b><small>${enc(why||C[q.section].name)} · ${fmtDate(a.date)}</small>${detail}</span>${ic('go',16)}`,'history','histbtn',a.id)}${!fromSummary&&s.resultTab==='todo'?btn('重练','one','soft tinybtn',q.id):''}</div>`
 }
 function errs(){
  const key=s.resultTab;
@@ -619,8 +633,8 @@ function sources(){
  <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。首次五题为读题入门组合。病例仅在病例模式中顺序展开，复习时只显示截至该步的资料。</p>
  <h3>医学英语与许可</h3>
  <p>系统分类与术语选取参考 Open Resources for Nursing（Open RN）《Medical Terminology》第 2 版。教材主体标注 CC BY 4.0，个别素材依原书标注。此处重新组织词目，中文释义和临床例句另行编写，未复制原书插图或练习。NCLEX 读题短语为本站补充。</p>
- ${link('Open RN · Medical Terminology 2e 原文',pressUrl)}
- ${link('Medicine LibreTexts · 可替代阅读入口',libUrl)}
+ ${link('Medicine LibreTexts · Open RN 第 2 版在线全文',libUrl)}
+ ${link('Open RN · Pressbooks 原书入口（部分网络可能受限）',pressUrl)}
  ${link('Creative Commons · CC BY 4.0 许可',ccUrl)}
  <h3>护理资料</h3><p>临床内容参考 OpenStax 护理教材、CDC、NIH、WHO、SCCM 等公开资料。儿科部分另参考墨尔本皇家儿童医院指南。各地实践及机构授权可能不同。</p>
  ${link('OpenStax · Medical-Surgical Nursing','https://openstax.org/books/medical-surgical-nursing/pages/1-introduction')}
@@ -660,7 +674,7 @@ function cleanBackup(raw){
  const time=v=>positive(v)&&v<9e15;
  const bool=v=>typeof v==='boolean';
  const allowed=(v,a)=>arr(v)&&v.every(t=>a.includes(t));
- const enumFlags=t=>arr(t)&&t.every(f=>typeof f==='string'&&/^[ASCD]\d{1,2}-\d\d:\d{1,2}$/.test(f)&&has(Q,f.split(':')[0])&&parts(Q[f.split(':')[0]])[+f.split(':')[1]]);
+ const enumFlags=t=>arr(t)&&t.every(f=>typeof f==='string'&&/^[ASCD]\d{1,2}-\d\d:\d{1,2}$/.test(f)&&has(Q,f.split(':')[0])&&(parts(latest[f.split(':')[0]])[+f.split(':')[1]]||parts(archived[f.split(':')[0]])[+f.split(':')[1]]));
  const eFields=a=>{check(allowed(a.reads,[0,1,2])&&enumFlags(a.flags)&&arr(a.glosses));return {reads:a.reads,flags:a.flags,glosses:a.glosses.map(w=>str(w,160))}};
  check(arr(o.cards)&&arr(o.history)&&o.cards.length<20000&&o.history.length<=60000);
  b.cards=o.cards.map(c=>{
@@ -678,7 +692,7 @@ function cleanBackup(raw){
  check(allowed(a.tags,[0,1,2,3])&&allowed(a.picks,indices)&&new Set(a.picks).size===a.picks.length);
  check(a.field===null||q.calc&&typeof a.field==='string'&&a.field.length<24&&normalizeAnswer(a.field));
  const ok=a.field===null?a.picks.length===good.length&&a.picks.every(i=>good.includes(i)):Number(a.field)===Number(q.calc.good);
- return {id:a.id,q:q.id,run:a.run,date:a.date,mode:str(a.mode,36),picks:a.picks,field:a.field,ok,tags:a.tags,...eFields(a)};
+ return {edition:a.edition===edition?edition:1,id:a.id,q:q.id,run:a.run,date:a.date,mode:str(a.mode,36),picks:a.picks,field:a.field,ok,tags:a.tags,...eFields(a)};
  });
  const historyIndex=index(b.history);
  check(Object.keys(historyIndex).length===b.history.length);
@@ -692,7 +706,7 @@ function cleanBackup(raw){
   check(r.results.every((id,i)=>validId(id)&&historyIndex[id]?.q===r.ids[i]));
   const q=Q[r.ids[r.pos]];
   check(allowed(r.picks,q.ops.map((_,i)=>i))&&bool(r.mode)&&(!r.section||has(C,r.section)));
-  return {ids:r.ids,name:str(r.name,90),kind:str(r.kind,40),id:r.id,pos:r.pos,section:r.section||'',results:r.results,picks:r.picks,field:str(r.field,24),mode:r.mode,at:Number(r.at)||0,...eFields(r)}
+  return {edition:r.edition===edition?edition:1,ids:r.ids,name:str(r.name,90),kind:str(r.kind,40),id:r.id,pos:r.pos,section:r.section||'',results:r.results,picks:r.picks,field:str(r.field,24),mode:r.mode,at:Number(r.at)||0,...eFields(r)}
  }
  b.run=o.run?run(o.run):null;b.paused=arr(o.paused)?o.paused.map(run):[];
  if(o.cardRun&&arr(o.cardRun.list)&&o.cardRun.list.every(id=>cardSet.has(id))&&positive(o.cardRun.i)&&o.cardRun.i<=o.cardRun.list.length&&positive(o.cardRun.known)&&arr(o.cardRun.again)&&o.cardRun.again.every(id=>cardSet.has(id)))b.cardRun={list:o.cardRun.list,i:o.cardRun.i,known:o.cardRun.known,revealed:!!o.cardRun.revealed,again:o.cardRun.again};
@@ -708,7 +722,13 @@ function mergeBackup(){
  Object.assign(s.stars,b.stars);
  for(const [id,r] of Object.entries(b.ratings))if((s.ratings[id]?.time||0)<r.time)s.ratings[id]=r;
  const runs=unique([s.run,...s.paused].filter(Boolean),[b.run,...b.paused].filter(Boolean)).sort((a,b)=>b.at-a.at);
- s.run=runs.shift()||null;s.paused=runs;
+ const newest=new Map();
+ for(const r of runs.concat([b.run,...b.paused,s.run,...s.paused].filter(Boolean))){
+  const cur=newest.get(r.id);
+  if(!cur||cur.results.length<r.results.length||cur.results.length===r.results.length&&cur.at<r.at)newest.set(r.id,r)
+ }
+ const active=[...newest.values()].filter(r=>r.results.length===r.ids.length||!s.history.some(a=>a.run===r.id&&!r.results.includes(a.id))).sort((a,b)=>b.at-a.at);
+ s.run=active.shift()||null;s.paused=active;
  s.draft??=b.draft;s.cardRun??=b.cardRun;
  if(!save()){s=restored(old);measure();closeSheet();render();toast('无法保存合并内容，已保留原记录');return}
  measure();importCandidate=null;go('home');toast('备份合并完成，重复记录已去除');
@@ -733,6 +753,8 @@ function go(page,top=true){
 function render(preserve=false){
  const pos=window.scrollY;
  const forQuiz=['quiz','history'].includes(view);
+ const record=view==='history'?attemptById(reviewAttempt):s.run;
+ Q=forQuiz&&record&&record.edition!==edition?archived:latest;
  document.documentElement.style.setProperty('--eng-scale',String(s.textScale));
  const page={home,bank,en:enPage,errors:errs,create:newCardPage,quiz:()=>quiz(false),history:()=>quiz(true),summary:resultPage,words:testPage}[view]||home;
  document.body.classList.toggle('answering',forQuiz);
@@ -776,7 +798,7 @@ function tap(action,v,b){
   if(!r||currentAttempt())return;
   const q=currentQ(),n=+v,p=r.picks,yes=p.includes(n);
   r.picks=isMulti(q)?(yes?p.filter(x=>x!==n):p.concat(n)):[n];
-  save();
+  r.at=Date.now();save();
   document.querySelectorAll('.option').forEach((el,i)=>{el.classList.toggle('picked',r.picks.includes(i));el.setAttribute('aria-pressed',String(r.picks.includes(i)));$('.choicebox',el).innerHTML=r.picks.includes(i)?ic('check',15):''});
   $('[data-do=grade]').disabled=!ready(q,r);break}
  case 'calcmode':if(!r||currentAttempt())return;r.mode=!r.mode;s.fieldMode=r.mode;save();render(true);break;
@@ -857,7 +879,7 @@ document.addEventListener('input',e=>{
  const el=e.target;
  if(el.id==='findword'){search=el.value;limitWords=24;$('#word-list').innerHTML=wordList();const b=$('.wordsTop [data-do=test]');if(b)b.disabled=!orderedCards().length}
  if(el.id==='answer-field'&&s.run&&!currentAttempt()){
-  s.run.field=el.value;save();const readyNow=ready(currentQ(),s.run);$('[data-do=grade]').disabled=!readyNow;
+  s.run.field=el.value;s.run.at=Date.now();save();const readyNow=ready(currentQ(),s.run);$('[data-do=grade]').disabled=!readyNow;
   $('#numhint').textContent=el.value&&!readyNow?'请输入有效数字，小数用点分隔。':'只填数值，按题目要求取舍。';
  }
  if(el.form?.id==='card-form'&&!sheet.open&&view==='create'){const form=new FormData(el.form);s.draft={en:form.get('en'),zh:form.get('zh'),ex:form.get('ex')};save()}
