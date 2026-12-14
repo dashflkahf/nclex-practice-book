@@ -106,7 +106,7 @@ function openSheet(title,content,kind='generic',keep=false){
  document.body.classList.add('modal');
  $('.sheetbody',sheet).scrollTop=prev;
 }
-function closeSheet(){if(sheet.open)sheet.close();sheet.replaceChildren();document.body.classList.remove('modal');sheetState='';help=null;cardSource=null;editCard=null;}
+function closeSheet(){peek=null;if(sheet.open)sheet.close();sheet.replaceChildren();document.body.classList.remove('modal');sheetState='';help=null;cardSource=null;editCard=null;}
 sheet.addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientY<r.top||e.clientX<r.left||e.clientX>r.right||e.clientY>r.bottom)closeSheet()}});
 const navs=[['home','首页'],['bank','题库'],['en','英语'],['errors','错题'],['create','制卡']];
@@ -273,8 +273,8 @@ function reviewHistory(aid){
 }
 function caseHistory(q){
  if(!q.time)return '';
- const prev=byChapter[q.section].filter(p=>p.id<q.id);
- return `<div class="caseinfo"><b>${ic('clock',16)} ${q.time}</b><span>${q.phase} · ${+q.id.slice(-2)} / 6</span></div>${prev.length?`<details class="earlier"><summary>查看前情 · ${prev.length} 条资料 ${ic('down',15)}</summary>${prev.map(p=>`<div><b>${p.time}</b><p class="eng" lang="en">${enc(p.stem[0])}</p>${btn('这句读不懂','earlierHelp','textlink',p.id)}</div>`).join('')}</details>`:''}`;
+ const prev=byChapter[q.section].filter(p=>p.id<q.id).map(p=>Q[p.id]);
+ return `<div class="caseinfo"><b>${ic('clock',16)} ${q.time}</b><span>${q.phase} · ${+q.id.slice(-2)} / 6</span></div>${prev.length?`<details class="earlier"><summary>查看前情 · ${prev.length} 条资料 ${ic('down',15)}</summary>${prev.map(p=>`<div><b>${p.time}</b><p class="eng" lang="en">${stemWithLookup(p)}</p>${btn('这句读不懂','earlierHelp','textlink',p.id)}</div>`).join('')}</details>`:''}`;
 }
 function optRows(q,r,a){
  const choices=a?a.picks:r.picks;
@@ -282,7 +282,7 @@ function optRows(q,r,a){
  return `<div class="choices" role="group" aria-label="${multi?'多选题选项':'单选题选项'}">${q.ops.map((o,i)=>{
  const p=choices.includes(i),right=o[3];
  const state=a?right?'right':p?'wrong':'':p?'picked':'';
- return btn(`<span class="letter">${letters[i]}</span><span class="eng" lang="en">${enc(o[0])}</span><span aria-hidden="true" class="choicebox ${multi?'square':''}">${a?(right?ic('check',15):p?ic('close',15):''):p?ic('check',15):''}</span>`,'pick','option '+state,i,`aria-pressed="${p}" ${a?'disabled':''}`);
+ return `<div class="option ${state}${a?' locked':''}">${btn(`<span class="letter">${letters[i]}</span>`,'pick','pick-letter',i,`aria-label="${letters[i]}. ${enc(o[0])}" aria-pressed="${p}" ${a?'disabled':''}`)}<span class="eng" lang="en">${q.calc?enc(o[0]):textWithLookup(q,q.sentences.length+1+i)}</span><span aria-hidden="true" class="choicebox ${multi?'square':''}">${a?(right?ic('check',15):p?ic('close',15):''):p?ic('check',15):''}</span></div>`;
  }).join('')}</div>`;
 }
 function numberField(q,r,a){
@@ -290,7 +290,7 @@ function numberField(q,r,a){
 }
 function addNote(target,en,flag){
  if(!target)return;
- if(!target.glosses.includes(en))target.glosses.push(en);
+ if(!target.glosses.some(w=>norm(w)===norm(en)))target.glosses.push(en);
  target.wordNotes??=[];
  if(!target.wordNotes.some(x=>x[0]===flag&&norm(x[1])===norm(en)))target.wordNotes.push([flag,en]);
 }
@@ -345,7 +345,7 @@ function detailsAfter(q,a,review=false){
  </section>
  <section class="post-block reasons"><h3>${q.calc&&typed?'选项与常见算法':'逐项解析'}</h3>
  ${q.ops.map((o,i)=>`<article class="reason ${o[3]?'correct':a.picks.includes(i)?'incorrect':''}"><div class="reasonline"><span class="reasonid">${letters[i]}</span><div>
- <div class="reasonlabel">${o[3]?'正确项':a.picks.includes(i)?'误选项':'排除项'}${a.picks.includes(i)&&o[3]?' · 已选':!typed&&o[3]?' · 漏选':''}</div><p class="eng" lang="en">${enc(o[0])}</p>
+ <div class="reasonlabel">${o[3]?'正确项':a.picks.includes(i)?'误选项':'排除项'}${a.picks.includes(i)&&o[3]?' · 已选':!typed&&o[3]?' · 漏选':''}</div><p class="eng" lang="en">${q.calc?enc(o[0]):textWithLookup(q,q.sentences.length+1+i)}</p>
  <p class="zh">${enc(o[1])}</p><p>${enc(o[2])}</p>
  </div></div></article>`).join('')}</section>
  <div class="post-block sourcepart"><h3>核对依据</h3><p class="fine">本站原创练习 · 非官方真题。以下资料供核对知识点，情境和数值为教学设计。</p>${q.src.map(k=>link(...refs[k])).join('')}${btn('全部来源与计分方式','sources','textlink')}</div>
@@ -357,15 +357,16 @@ function quiz(review=false){
  const c=C[q.section],multi=isMulti(q),num=q.calc&&(a?a.field!==null:r.mode),k=review?'答题回顾':r.name,flow=review?'listBack':'exit',goBack='';
  const sectionTitle=review?'答题回顾':r.kind==='mix'?'综合练习':types[c.type];
  const count=review?'':`<span class="qcount">${r.pos+1}<small> / ${r.ids.length}</small></span>`;
- return `<div class="practice"><header class="qhead"><div class="qwrap qtop">${ib('back',review?'返回列表':'暂停并返回',flow,goBack)}<div class="qtop-title"><b>${enc(k)}</b>${count}</div>
+ return `<div class="practice${tapOn()?' lookup-on':''}"><header class="qhead"><div class="qwrap qtop">${ib('back',review?'返回列表':'暂停并返回',flow,goBack)}<div class="qtop-title"><b>${enc(k)}</b>${count}</div>
  ${ib('settings','阅读设置与备份','settings')}</div>${review?'':bar(r.pos+Number(!!a),r.ids.length)}</header>
  <main class="qwrap qmain">
  <div class="qmeta"><span class="pill">${q.calc?num?'计算填空':'计算单选':multi?'多选题':'单选题'}</span>
  <span>${q.id}</span><span class="qorigin">${enc(sectionTitle)}</span>
  ${btn(ic('help',17)+'这句读不懂','help','helpbtn','0')}</div>
+ ${readingTools(q,a,num)}
  ${review&&Q===archived&&data.old?.[q.id]?'<p class="fine archive-line">保留本次作答时的题面。重新练习时会使用修订版。</p>':''}${caseHistory(q)}
- <article class="stem"><p class="eng" lang="en">${enc(q.stem[0])}</p>
- <h1 class="eng ask-en" lang="en">${enc(ask[q.ask].en)}</h1></article>
+ <article class="stem"><p class="eng" lang="en">${stemWithLookup(q)}</p>
+ <h1 class="eng ask-en" lang="en">${textWithLookup(q,q.sentences.length)}</h1></article>
  ${renderFlags(q,a)}
  ${q.calc&&!a?`<div class="split calc-mode"><span>模拟医嘱 · 数学练习</span>${btn(num?'改用选项':'改为填数','calcmode','textlink')}</div>`:''}
  ${num?numberField(q,r,a):optRows(q,r,a)}
@@ -404,7 +405,11 @@ function parts(q,prior=false){
  return pairs;
 }
 function highlight(ex,word){
- const i=ex.toLowerCase().indexOf(word.toLowerCase());
+ const text=ex.toLowerCase(),key=word.toLowerCase();
+ let i=text.indexOf(key);
+ if(i>=0&&key)for(let j=i;j>=0;j=text.indexOf(key,j+1)){
+  if(!/[a-zé0-9]/.test(text[j-1]||'')&&!/[a-zé0-9]/.test(text[j+key.length]||'')){i=j;break}
+ }
  return i<0||!word?enc(ex):enc(ex.slice(0,i))+'<mark>'+enc(ex.slice(i,i+word.length))+'</mark>'+enc(ex.slice(i+word.length));
 }
 function showTag(text){return `<span class="pill">${enc(text)}</span>`}
@@ -463,10 +468,8 @@ const inContext=(word,z,ex,q)=>{
  case 'reports':return /\b(aide|relative|parent|caregiver) reports\b/i.test(e)?'报告、告知':'自述、主诉';
  case 'alert':return e.includes('alert system')?'警报':e.startsWith('alert the')?'提醒、通知':z;
  case 'hold':return e.includes('secure hold')?'握持、抓握':e.includes('hold my breath')?'屏住':e.includes('hold the cane')?'握住':e.includes('hold the dressing')?'固定':'暂缓给予';
- case 'apply':return e.includes('that apply')?'符合条件、适用':'使用、施加';
  case 'intervention':return '干预措施';
  case 'dressing':return e.includes('client dressing')?'穿衣':'敷料';
- case 'pump':return e.includes('pump failure')?'心脏泵血功能':'输液泵';
  case 'report':return e.includes('receives a report')?'交班信息':/event report|review the report/.test(e)?'报告、记录':'报告、上报';
  case 'prescription':return e.includes('corrective')?'眼镜的验光处方':'处方、医嘱';
  case 'contraction':return /^(S9|C2)-/.test(q.id)?'宫缩':'肌肉收缩';
@@ -476,12 +479,52 @@ const inContext=(word,z,ex,q)=>{
  case 'rest':return e.includes('the rest of')?'其余部分、剩余的时间':'休息、静息';
  case 'address':return e.includes('address the client')?'向……讲话':'处理、应对';
  case 'condition':return e.includes('condition best explains')?'情况、病症':z;
- case 'weight':return /bear weight|weight on/.test(e)?'承受的重量、负荷':'体重、重量';
- case 'volume':return /breath|respiratory/.test(e)?'容积、气量':z;
  case 'blood pressure':return '血压';
  case 'scheduled':return '预定的、按计划的';
  case 'support':return e.includes('family')?'支持、帮助':z;
  case 'increase':return '增加、提高';
+case 'c':return e.includes('c. difficile')?'艰难梭菌学名的属名缩写':'摄氏度（°C）';
+ case 'scale':return /pain|observational|nonverbal/.test(e)?'评估量表、评分尺度':'体重秤';
+ case 'formula':return e.includes('infant formula')?'婴儿配方奶':'管饲营养液';
+ case 'site':return /puncture|insertion/.test(e)?'穿刺或置管部位':e.includes('exit site')?'导管出口处':/verifies|agrees/.test(e)?'手术部位':/infusion| iv |flush/.test(e)?'输液部位':'相关部位、局部';
+ case 'cervical':return '子宫颈的';
+ case 'take':return /action/.test(e)?'采取':e.includes('take the call')?'接听':/breath/.test(e)?'吸入（气体）':'服用';
+ case 'entry':return /air entry/.test(e)?'进入、吸入':/for entry/.test(e)?'进入病室':'记录条目、录入内容';
+ case 'pressure':return /blood pressure|arterial pressure|repeat pressure/.test(e)?'血压读数':/chest pressure|bladder pressure/.test(e)?'压迫感、胀感':'压力、按压';
+ case 'discharge':return /vaginal|purulent/.test(e)?'分泌物':'出院';
+ case 'orders':return /giving (me|those) orders/.test(e)?'命令、指令':e.includes('clinician orders')?'开具医嘱、下医嘱':'医嘱（复数）';
+ case 'rising':return e.includes('on rising')?'起床、起身':'正在上升的、增高的';
+ case 'standing':return /protocol|orders/.test(e)?'预先制定并持续有效的':'站立、站立位的';
+ case 'buckle':return e.includes('knees')?'突然屈膝、腿发软':z;
+ case 'cord':return e.includes('spinal cord')?'脊髓':'脐带';
+ case 'volume':return /speaking|voice/.test(e)?'音量':/breath|respiratory/.test(e)?'容积、气量':z;
+ case 'faint':return e.includes('feels faint')?'快要晕倒的':'微弱的、听不清的';
+ case 'light':return e.includes('call light')?'呼叫灯、呼叫器':/light (touch|pressure)/.test(e)?'轻的、轻柔的':'光、光线';
+ case 'clear':return /clear (blisters|pouch)|clear, pale/.test(e)?'透明的、清亮的':/clear the mouth|clear your throat/.test(e)?'清理、清除':e.includes('path')?'没有障碍物的':'清晰的';
+ case 'level':return e.includes('level ground')?'平坦的':z;
+ case 'positive':return e.includes('stay positive')?'积极乐观的':'阳性的';
+ case 'contractions':return /^(S9|C2)-/.test(q.id)?'多次宫缩':'肌肉收缩';
+ case 'compromise':return '功能受损、障碍';
+ case 'digital':return e.includes('examination')?'用手指进行的（指检）':'数字式的';
+ case 'gum':return e.includes('gum bleeding')?'牙龈':'口香糖';
+ case 'line':return e.includes('in line with')?'一致、相符（与in和with连用）':'输液管路';
+ case 'apply':return e.includes('that apply')?'符合条件、适用':/pressure/.test(e)?'施加（压力）':'使用、施用';
+ case 'second':return '第二、另一位';
+ case 'gait':return '步态、行走方式';
+ case 'left':return /left in|there are|remaining|left over/.test(e)?'剩余的':'左侧的';
+ case 'right':return /you.re right/.test(e)?'对的、正确的':/right away/.test(e)?'立即（与away连用）':'右侧的';
+ case 'hard':return /objects/.test(e)?'坚硬的':e.includes('hard to')?'困难的':'用力地';
+ case 'short':return e.includes('short of breath')?'不足、短促':'简短的、短的';
+ case 'weight':return /bear weight|weight on/.test(e)?'承受的重量、负荷':'体重、重量';
+ case 'pump':return e.includes('pump failure')?'心脏泵血功能':e.includes('formula')?'营养泵':'输液泵';
+ case 'time':return /time the seizure/.test(e)?'计时、记录持续时间':z;
+ case 'unit':return /dose|insulin/.test(e)&&!e.includes('the unit')?'计量单位':/drainage/.test(e)?'引流装置':'病区、护理单元';
+ case 'labor':return '产程、分娩过程';
+ case 'field':return e.includes('field')?'操作区域、无菌区':z;
+ case 'saturation':return '饱和度（此处指血氧饱和度）';
+ case 'cold':return /a cold/.test(e)?'感冒':'冷的、冰凉的';
+ case 'formula volume':return '营养液体积';
+ case 'gtt/min':return '滴/分钟';
  default:return z;
  }
 };
@@ -522,18 +565,171 @@ function termList(q,prior=false){
  const mem=termCache.get(q)||[];mem[+prior]=arr;termCache.set(q,mem);
  return arr;
 }
+// Direct reading on the page. The source stays in memory, outside the saved record.
+const tapDict=new Map(lookupDictionary);
+for(const [e,z] of data.tap||[])tapDict.set(norm(e),z);
+const wordPattern=/\d+-(?:(?:year|month|week)-old|kg|lead)|[a-z][a-zé0-9₂₃⁻³]*(?:[-'’/][a-zé0-9₂₃⁻³]+)*/gi;
+const phraseIndex=new Map();
+for(const [e,z] of [...miniDictionary,...(data.tap||[])]){
+ if(!e.includes(' ')||['the client','the nurse','by the nurse','should the nurse take','a dose'].includes(e))continue;
+ const first=norm(e).split(/[^a-z0-9]/)[0];
+ if(!phraseIndex.has(first))phraseIndex.set(first,[]);
+ phraseIndex.get(first).push([norm(e),z]);
+}
+const readCache=new WeakMap();
+let peek=null;
+const tapOn=()=>s.tapWords!==false;
+function readingTools(q,a,num){
+ const on=tapOn();
+ const hint=!on?'开启后轻点英文看中文':a||num?'点英文看词义，随手制卡':'点英文查词，点字母选答案';
+ return `<div class="read-tools">${btn(ic('search',16)+'点词查义<span aria-hidden="true" class="track-switch"></span>','toggleWords','read-switch','',chosen(on))}<span>${hint}</span></div>`;
+}
+function meaning(q,word,ex,line){
+ const entry=line<q.sentences.length&&q.terms.find(([en])=>norm(en)===norm(word));
+ if(entry)return entry[1];
+ const base=tapDict.get(norm(word));
+ return base?inContext(word,base,ex,q):'';
+}
+function readUnits(q,line){
+ let cache=readCache.get(q);
+ if(!cache){cache=[];readCache.set(q,cache)}
+ if(cache[line])return cache[line];
+ const ex=parts(q)[line]?.[0]||'';
+ const plain=ex.toLowerCase(), terms=[], chunks=[];
+ const tokens=[...ex.matchAll(wordPattern)].map(m=>({start:m.index,end:m.index+m[0].length,en:m[0],zh:meaning(q,m[0],ex,line)}));
+ function match(e,z,priority){
+  e=e.toLowerCase();
+  for(let at=plain.indexOf(e);at>=0;at=plain.indexOf(e,at+e.length)){
+   const end=at+e.length;
+   if(/[a-z0-9]/i.test(ex[at-1]||'')||/[a-z0-9]/i.test(ex[end]||''))continue;
+   if(tokens.some(t=>t.start<at&&t.end>at||t.start<end&&t.end>end))continue;
+   terms.push({start:at,end,en:ex.slice(at,end),zh:z,priority});
+  }
+ }
+ if(line<q.sentences.length)for(const [e,z] of q.terms)match(e,z,2);
+ for(const first of new Set(plain.match(/[a-z0-9]+/g)||[])){
+  for(const [e,z] of phraseIndex.get(first)||[])match(e,inContext(e,z,ex,q),1);
+ }
+ // Preserve the author's own phrases even when a more general expression overlaps.
+ terms.sort((a,b)=>b.priority-a.priority||b.en.length-a.en.length||a.start-b.start);
+ for(const candidate of terms){
+  if(chunks.some(h=>candidate.start<h.end&&candidate.end>h.start))continue;
+  candidate.words=tokens.filter(t=>t.start>=candidate.start&&t.end<=candidate.end);
+  if(candidate.words.length)chunks.push(candidate);
+ }
+ for(const t of tokens){
+  if(chunks.some(h=>t.start>=h.start&&t.end<=h.end))continue;
+  chunks.push({...t,words:[t],priority:0});
+ }
+ chunks.sort((a,b)=>a.start-b.start);
+ return cache[line]={ex,chunks};
+}
+function textWithLookup(q,line){
+ if(!tapOn())return enc(parts(q)[line]?.[0]||'');
+ const {ex,chunks}=readUnits(q,line);
+ let html='',pos=0;
+ for(const [i,h] of chunks.entries()){
+  let inside='',from=h.start;
+  for(const [n,t] of h.words.entries()){
+   inside+=enc(ex.slice(from,t.start))+`<span data-part="${n}">${enc(t.en)}</span>`;
+   from=t.end;
+  }
+  inside+=enc(ex.slice(from,h.end));
+  const key=h.priority===2||line===q.sentences.length&&/^(finding|findings|intervention|anticipate|question|outcome|best indicates|requires immediate follow-up|take first|take next|further teaching|most appropriate|most at risk for|prompt follow-up|is most concerning)$/i.test(h.en);
+  html+=enc(ex.slice(pos,h.start))+`<span role="button" aria-haspopup="dialog" tabindex="${i===0?0:-1}" class="lookup-hit${key?' key-term':''}" data-do="define" data-v="${q.id}:${line}:${i}" aria-label="查词 ${enc(h.en)}">${inside}</span>`;
+  pos=h.end;
+ }
+ return `<span class="read-line">${html+enc(ex.slice(pos))}</span>`;
+}
+function stemWithLookup(q){
+ return tapOn()?q.sentences.map((_,i)=>textWithLookup(q,i)).join(' '):enc(q.stem[0]);
+}
+function exactHighlight(ex,t){
+ return enc(ex.slice(0,t.start))+'<mark>'+enc(ex.slice(t.start,t.end))+'</mark>'+enc(ex.slice(t.end));
+}
+function defineAt(v,b,wordIndex){
+ const [id,n,k]=v.split(':'),q=Q[id],line=Number(n);
+ if(!q||!tapOn()||!helpFocus())return;
+ const {ex,chunks}=readUnits(q,line),phrase=chunks[+k];
+ if(!phrase)return;
+ const word=phrase.words[wordIndex??0];
+ const unit=word&&word.zh&&word.en!==phrase.en?word:null;
+ // A prompt or option can contain two sentences. Capture only the one that was tapped.
+ const boundaries=[0,...[...ex.matchAll(/([.!?])\s+(?=[A-Z“])/g)].map(m=>m.index+m[0].length),ex.length];
+ const cut=boundaries.findIndex(x=>x>phrase.start);
+ const from=boundaries[cut-1],to=boundaries[cut];
+ const crop=t=>t&&({...t,start:t.start-from,end:t.end-from});
+ const active=crop(phrase);
+ peek={source:id,line,ex:ex.slice(from,to).trimEnd(),phrase:active,word:crop(unit),active,anchor:b};
+ const t=helpFocus();
+ if(!t.q&&!t.reads.includes(1)){t.reads.push(1);save()}
+ showDefinition();
+}
+function showDefinition(){
+ if(!peek)return;
+ const {source,line,ex,active,phrase,word}=peek,{en,zh}=active;
+ const existing=markedTerm(source,en,ex);
+ const here=!!helpFocus()?.wordNotes?.some(([flag,w])=>flag===source+':'+line&&norm(w)===norm(en));
+ const saved=existing&&s.stars[existing.id]&&here;
+ const alt=active===phrase?word:phrase;
+ const context=`<div class="peek-context"><p class="eng" lang="en">${exactHighlight(ex,active)}</p></div>`;
+ const other=alt?btn(`<span>${alt===phrase?'词组':'单词'}</span><span><b lang="en">${enc(alt.en)}</b>　${enc(alt.zh)}</span>${ic('go',15)}`,'swapWord','other-word'):'';
+ const shortcut='<kbd aria-hidden="true">C</kbd>';
+ const quick=saved?btn(ic('check',18)+'已制卡','quickCard','soft has-card','','disabled'):
+  btn(ic('plus',18)+(existing?'记到本题':'一键制卡')+shortcut,'quickCard','primary','','aria-keyshortcuts="C"');
+ const more=existing?'':btn(ic('create',16)+' 编辑后制卡','editLookup','textlink');
+ openSheet('点词查义',`<div class="peek">
+  <div class="split peek-meta"><small>${enc(source)} · ${partName(Q[source],line)}</small>${more}</div>
+  <h3 lang="en">${enc(en)}</h3>
+  <p class="peek-meaning">${enc(zh||'暂无预置释义，可自行填写')}</p>
+  ${other}${context}
+  <div class="peek-actions">${btn('返回题目','close','soft')}${zh?quick:btn(ic('create',18)+' 填写释义','editLookup','primary')}</div>
+ </div>`,'define');
+}
+function editLookup(){
+ if(!peek)return;
+ const {source,line,ex,active:{en,zh}}=peek;
+ pickedWord=-1;editCard=null;
+ cardSource={source,line,ex,en,zh};
+ openSheet('从原句制卡',formCard(cardSource,true),'form');
+}
+function keepTerm(qid,line,en,zh,ex){
+ const found=markedTerm(qid,en,ex);
+ const card=found||{id:'U'+makeID(),en,zh,ex,cat:'题中收藏',source:qid,line,created:Date.now()};
+ if(!found)s.cards.unshift(card);
+ s.stars[card.id]=true;
+ addNote(helpFocus(),en,qid+':'+line);
+ const storedNow=save();
+ return {found,storedNow};
+}
+function quickCard(){
+ if(!peek||sheetState!=='define'||!peek.active.zh||dataChanged)return;
+ const {source,line,ex,active:{en,zh},anchor}=peek;
+ const {found,storedNow}=keepTerm(source,line,en,zh,ex);
+ closeSheet();
+ // Update the annotation and leave selections, expanded clinical history and focus in place.
+ const before=anchor.getBoundingClientRect().top;
+ const q=Q[IDofPage()],a=helpFocus();
+ const tags=$('.flaglist',shell);
+ tags.outerHTML=renderFlags(q,a);
+ if(a.q){
+  const el=$('.after .post-block',shell), tmp=document.createElement('template');
+  tmp.innerHTML=detailsAfter(q,a,view==='history');
+  if(el)el.replaceWith($('.post-block',tmp.content));
+ }
+ const shift=anchor.getBoundingClientRect().top-before;
+ if(shift)window.scrollBy(0,shift);
+ toast(!storedNow?'仅暂存本次词卡，请导出备份':found?'已有这张词卡，已记下原句':'已制卡「'+en+'」· 护理英语 → 收藏');
+}
+
 function markedTerm(qid,en,ex){return s.cards.find(c=>c.source===qid&&norm(c.en)===norm(en)&&c.ex===ex)}
 function saveTerm(i,b){
  const {qid}=help;
  const [en,zh,ex,line]=termList(Q[qid],qid!==IDofPage())[i];
- const found=markedTerm(qid,en,ex);
- const target=helpFocus();
- if(found){s.stars[found.id]=true;}
- else{const card={id:'U'+makeID(),en,zh,ex,cat:'题中收藏',source:qid,line,created:Date.now()};s.cards.unshift(card);s.stars[card.id]=true;}
- addNote(target,en,qid+':'+line);
- save();b.innerHTML=ic('star',21,true);b.classList.add('saved');b.setAttribute('aria-pressed','true');b.setAttribute('aria-label','已收藏 '+en);
+ const {found,storedNow}=keepTerm(qid,line,en,zh,ex);
+ b.innerHTML=ic('star',21,true);b.classList.add('saved');b.setAttribute('aria-pressed','true');b.setAttribute('aria-label','已收藏 '+en);
  const d=b.closest('.term')?.querySelector('.flagbtn');if(d)d.outerHTML=flagBtn(qid,line);
- toast(found?'词卡已在收藏中，已记下这句':'已收藏「'+en+'」和原句');render(true);
+ toast(!storedNow?'仅暂存本次词卡，请导出备份':found?'词卡已在收藏中，已记下这句':'已收藏「'+en+'」和原句');render(true);
 }
 const allCards=()=>[...s.cards,...vocab];
 const cardById=id=>W[id]||s.cards.find(x=>x.id===id);
@@ -645,9 +841,7 @@ function takeWord(start){
  const text=ex.slice(from,to+1).join(' ').replace(/^[^a-zA-Z0-9]+|[^a-zA-Z0-9%₂₃⁻]+$/g,'');
  if(!text||text.length>150)return toast('请选择更短的英文词组');
  f.elements.en.value=text;
- const look=termList(Q[cardSource.source]).find(x=>norm(x[0])===norm(text))||vocab.filter(w=>norm(w.en)===norm(text)).map(w=>[w.en,w.zh])[0];
- const guess=lookupDictionary.get(norm(text));
- f.elements.zh.value=look?look[1]:guess?inContext(text,guess,f.elements.ex.value,Q[cardSource.source]):'';
+ f.elements.zh.value=meaning(Q[cardSource.source],text,f.elements.ex.value,cardSource.line);
  for(const [i,b] of [...f.querySelectorAll('.wordtoken')].entries())b.classList.toggle('active',i>=from&&i<=to);
  if(from!==to)pickedWord=-1;
 }
@@ -659,8 +853,8 @@ function manualFrom(v){
  const ex=parts(q)[line]?.[0]||q.stem[0];
  pickedWord=-1;editCard=null;
  const picked=selected&&ex.includes(selected)&&selected.length<=150?selected:'';
- const zh=picked?lookupDictionary.get(norm(picked)):'';
- cardSource={source:id,line,ex,en:picked,zh:zh?inContext(picked,zh,ex,q):''};
+ const zh=picked?meaning(q,picked,ex,line):'';
+ cardSource={source:id,line,ex,en:picked,zh};
  openSheet('从原句制卡',formCard(cardSource,true),'form');
 }
 function cardFormSave(f){
@@ -772,6 +966,7 @@ function settings(){
  <h3>英文阅读字号</h3>
  ${tabs([['1','标准'],['1.12','大字'],['1.25','特大']],String(s.textScale),'textScale')}
  <p class="eng setting-example" lang="en">Which finding requires immediate follow-up?</p>
+ <h3>点词查义</h3><p>在题目上点英文看本句词义，点字母或右侧圆圈、方框作答。点「一键制卡」保存词义、题号和原句。可在题干上方关闭查词，恢复整行选答案。</p><p>电脑上用 Tab 进入原句，按左右键移到相邻词，回车查词。在查词窗口按 C 制卡，Esc 关闭。回到答题页后 A 至 E 仍用于选答案。</p>
  <h3>学习记录</h3><p class="storeline">${ic('lock',17)} ${enc(statusText())}</p>
  <p>已完成 ${done} 道独立题，共 ${s.history.length} 次作答、${s.cards.length} 张自制卡。无登录、无云同步，答题记录和卡片不上传。不同设备、浏览器、网址或主屏幕安装环境可能各有一份。清除网站数据、使用隐私浏览或卸载可能丢失记录。</p>
  <div class="rowactions">${btn(ic('save',17)+' 导出备份','export','primary')}${btn(ic('up',17)+' 导入备份','import','soft')}</div>
@@ -780,7 +975,7 @@ function settings(){
  <p id="offline-state">${isFile?'当前为本地单文件版。题库和词卡已内嵌，文件移动或重命名后存储可能变化，建议定期导出。':cached?'应用和题库已缓存。外部参考资料及部分设备的语音功能仍需要联网。':'本页打开后即可使用预置内容。首次联网加载后，支持的 HTTPS 浏览器会缓存应用。可在这里再次查看缓存状态。'}</p>
  <p>iPhone 用 Safari 打开，点分享 → 添加到主屏幕。安卓用 Chrome 菜单 → 添加到主屏幕或安装应用。建议固定从同一入口使用。</p>
  ${s.run?`<h3>练习中</h3>${[s.run,...s.paused].map(r=>`<div class="split setting-run"><span>${resumeInfo(r)}</span>${btn('结束','stopPrompt','textlink',r.id)}</div>`).join('')}`:''}
- <h3>关于</h3><p>NCLEX 练习簿 · 2026.12.15。学习辅助仅用内置释义和解析，无需 API 密钥。发音由设备语音功能提供，无法发音时请检查英文语音包。</p>${btn('查看考纲、计分与许可 '+ic('go',15),'sources','textlink')}
+ <h3>关于</h3><p>NCLEX 练习簿 · 2026.12.15 点词版。学习辅助仅用内置释义和解析，无需 API 密钥。发音由设备语音功能提供，无法发音时请检查英文语音包。</p>${btn('查看考纲、计分与许可 '+ic('go',15),'sources','textlink')}
  </div>`,'settings');
 }
 function backup(){
@@ -906,7 +1101,7 @@ function editOne(id){
  const w=s.cards.find(c=>c.id===id);if(!w)return;
  editCard=id;cardSource=null;openSheet('编辑词卡',formCard(w),'edit')
 }
-function tap(action,v,b){
+function tap(action,v,b,event){
  const r=s.run;
  if(dataChanged&&!['reload','export','close'].includes(action))return toast('另一个窗口已保存，请先载入最新记录。');
  switch(action){
@@ -939,7 +1134,7 @@ function tap(action,v,b){
   const q=currentQ(),n=+v,p=r.picks,yes=p.includes(n);
   r.picks=isMulti(q)?(yes?p.filter(x=>x!==n):p.concat(n)):[n];
   r.at=Date.now();save();
-  document.querySelectorAll('.option').forEach((el,i)=>{el.classList.toggle('picked',r.picks.includes(i));el.setAttribute('aria-pressed',String(r.picks.includes(i)));$('.choicebox',el).innerHTML=r.picks.includes(i)?ic('check',15):''});
+  document.querySelectorAll('.option').forEach((el,i)=>{el.classList.toggle('picked',r.picks.includes(i));$('.pick-letter',el).setAttribute('aria-pressed',String(r.picks.includes(i)));$('.choicebox',el).innerHTML=r.picks.includes(i)?ic('check',15):''});
   $('[data-do=grade]').disabled=!ready(q,r);break}
  case 'calcmode':if(!r||currentAttempt())return;r.mode=!r.mode;s.fieldMode=r.mode;save();render(true);break;
  case 'grade':grade();break;
@@ -964,6 +1159,16 @@ function tap(action,v,b){
   save();render(true);
   if(sheet.open&&help){const [id,i]=v.split(':');for(const el of sheet.querySelectorAll('.flagbtn'))if(el.dataset.v===v)el.outerHTML=flagBtn(id,+i)}
   break}
+ case 'toggleWords':{
+  const open=$('.earlier')?.open;
+  s.tapWords=!tapOn();save();render(true);
+  if(open&&$('.earlier'))$('.earlier').open=true;
+  $('.read-switch').focus({preventScroll:true});
+  break}
+ case 'define':defineAt(v,b,event?.target?.closest('[data-part]')?.dataset.part);break;
+ case 'swapWord':if(peek?.word){peek.active=peek.active===peek.phrase?peek.word:peek.phrase;showDefinition();$('#sheet-title').setAttribute('tabindex','-1');$('#sheet-title').focus({preventScroll:true})}break;
+ case 'quickCard':quickCard();break;
+ case 'editLookup':editLookup();break;
  case 'saveTerm':saveTerm(Number(v),b);break;
  case 'tag':{
   const a=helpFocus();if(!a?.q)return;
@@ -1007,7 +1212,7 @@ function tap(action,v,b){
  case 'resetCards':s.cardRun=null;s.wordMode='all';s.cat='';search='';go('en');break;
  }
 }
-document.addEventListener('click',e=>{const b=e.target.closest('button[data-do]');if(b&&!b.disabled)tap(b.dataset.do,b.dataset.v,b)});
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-do],.lookup-hit');if(b&&!b.disabled)tap(b.dataset.do,b.dataset.v,b,e)});
 document.addEventListener('submit',e=>{
  e.preventDefault();if(dataChanged)return;
  const form=e.target;
@@ -1033,7 +1238,23 @@ document.addEventListener('input',e=>{
  if(el.form?.id==='card-form'&&!sheet.open&&view==='create'){const form=new FormData(el.form);s.draft={en:form.get('en'),zh:form.get('zh'),ex:form.get('ex')};save()}
 });
 document.addEventListener('keydown',e=>{
- if(sheet.open||e.ctrlKey||e.metaKey||e.altKey||view!=='quiz'||currentAttempt())return;
+ if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||e.defaultPrevented)return;
+ if(sheet.open){
+  if(sheetState==='define'&&!e.repeat&&e.key.toLowerCase()==='c'){
+   e.preventDefault();$('.peek [data-do=quickCard]',sheet)?.click();
+  }
+  return;
+ }
+ if(e.target.matches('.lookup-hit')){
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)e.target.click();return}
+  if(['ArrowRight','ArrowLeft'].includes(e.key)){
+   const nodes=Array.from(e.target.closest('.read-line').querySelectorAll('.lookup-hit'));
+   const x=nodes[nodes.indexOf(e.target)+(e.key==='ArrowRight'?1:-1)];
+   if(x){e.preventDefault();e.target.tabIndex=-1;x.tabIndex=0;x.focus()}
+   return;
+  }
+ }
+ if(view!=='quiz'||currentAttempt()||e.repeat)return;
  if(e.target.id==='answer-field'){if(e.key==='Enter'){e.preventDefault();e.target.blur();grade()}return}
  if(/^[a-eA-E]$/.test(e.key)){const n=letters.indexOf(e.key.toUpperCase());$('[data-do=pick][data-v="'+n+'"]')?.click()}
 });
