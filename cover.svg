@@ -1,0 +1,39 @@
+<svg viewBox="0 0 340 266" xmlns="http://www.w3.org/2000/svg" fill="none" role="img" aria-label="一本带听诊器、书签和铅笔的护理笔记">
+<defs>
+ <linearGradient id="cover" x1="45" y1="56" x2="224" y2="212" gradientUnits="userSpaceOnUse"><stop stop-color="#FFFEF8"/><stop offset="1" stop-color="#FAF1DD"/></linearGradient>
+ <pattern id="grid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0V15" stroke="#85BBA9" opacity=".32"/></pattern>
+ <linearGradient id="blue" x2="1" y2="1"><stop stop-color="#2A8A79"/><stop offset="1" stop-color="#105D57"/></linearGradient>
+</defs>
+<ellipse cx="183" cy="228" rx="114" ry="15" fill="#2D7166" opacity=".09"/>
+<circle cx="202" cy="125" r="108" fill="#C9E4CF"/>
+<circle cx="252" cy="60" r="48" fill="#F4C681"/>
+<g stroke="#409780" stroke-linecap="round" stroke-width="2.2"><path d="M64 169Q23 116 49 52M41 85l25-25M38 111L17 88M46 137l20-34"/><path d="M280 181q30-34 29-80m-4 36 20-21m-29 42-6-26"/></g>
+<g fill="#65A890"><path d="M44 78Q27 47 52 32Q63 58 44 78M39 112Q7 100 7 80Q35 82 39 112M41 89Q49 59 79 55Q74 82 41 89M43 136Q41 104 71 94Q70 121 43 136"/><path d="M308 127Q297 93 315 88Q327 108 308 127M303 143Q316 114 336 111Q332 135 303 143M296 160Q275 152 281 122Q299 134 296 160"/></g>
+<g transform="rotate(-13 145 135)">
+ <rect x="77" y="41" width="151" height="191" rx="14" fill="#104F48"/>
+ <rect x="76" y="36" width="150" height="190" rx="12" fill="#539B83"/>
+ <rect x="68" y="34" width="150" height="190" rx="12" fill="#F6DFB4" stroke="#1B675A" stroke-width="2.3"/>
+ <path d="M74 215h138M76 219h134" stroke="#C7A975" stroke-width="1.6"/>
+ <rect x="64" y="28" width="150" height="186" rx="12" fill="url(#cover)" stroke="#1A6658" stroke-width="2.4"/>
+ <path d="M87 29v184" stroke="#86BCAA" stroke-width="1.5"/>
+ <path d="M93 36h114v172H93z" fill="url(#grid)"/>
+ <path d="M174 29h19v47l-9.5-7-9.5 7z" fill="#E88767"/>
+ <g stroke="#185A52" stroke-width="4.5" stroke-linecap="round"><path d="M58 52h15m-15 20h15m-15 20h15m-15 20h15m-15 20h15m-15 20h15m-15 20h15m-15 20h15"/></g>
+ <rect x="101" y="67" width="52" height="52" rx="15" fill="#D1E7D6"/><path d="M126.5 81v24m-12-12h24" stroke="#167065" stroke-width="9" stroke-linecap="round"/>
+ <g stroke-linecap="round" stroke-width="3"><path d="M104 139h65m-65 14h78m-78 14h49" stroke="#9EBEB0"/><path d="m108 186 5 5 9-11m9 6h36" stroke="#DC9063"/></g>
+</g>
+<g transform="rotate(19 253 153)">
+ <path d="M249 74h16v116l-8 20-8-20z" fill="#FFD18B" stroke="#985737" stroke-width="2.1" stroke-linejoin="round"/><rect x="249" y="65" width="16" height="18" rx="5" fill="#E18B70" stroke="#985737" stroke-width="2.1"/>
+ <path d="M253 95v94" stroke="#FFF4C5" stroke-width="4"/><path d="M260 95v94" stroke="#E89F50" stroke-width="5"/>
+ <path d="M249 189h16l-8 21z" fill="#FFE8C3" stroke="#985737" stroke-width="2"/><path d="m253 201 4 9 4-9" fill="#224F49"/>
+ <rect x="248" y="81" width="18" height="13" rx="2" fill="#A5CDC1" stroke="#326C5D" stroke-width="2"/>
+</g>
+<g stroke-linecap="round" stroke-linejoin="round">
+ <path d="M135 54q13-19 28-6l18 20q16 18 38 2l9-9q13-13-3-29" stroke="#CEE0D4" stroke-width="8"/>
+ <path d="M135 54q13-19 28-6l18 20q16 18 38 2l9-9q13-13-3-29" stroke="#235950" stroke-width="4"/>
+ <path d="M142 49l-9 7m91-25-8-4" stroke="#183E3C" stroke-width="9"/>
+ <path d="M178 64q25 36 51-3M206 81c31 51 7 67-19 86-45 31-25 86 34 74 47-9 51-53 23-68" stroke="#154C46" stroke-width="11"/>
+ <path d="M178 63q25 36 51-3M206 80c31 51 7 67-19 86-45 31-25 86 34 74 47-9 51-53 23-68" stroke="url(#blue)" stroke-width="6"/>
+ <circle cx="235" cy="167" r="19" fill="#15534F" stroke="#113F3B" stroke-width="2"/><circle cx="234" cy="164" r="17" fill="#B7DCD3" stroke="#2D665C" stroke-width="2"/><circle cx="234" cy="164" r="11" fill="#FFF9E7" stroke="#87B9A9" stroke-width="2.3"/>
+ <path d="M86 20v14m-7-7h14m178 181v16m-8-8h16" stroke="#FFFDF6" stroke-width="4"/><path d="M55 186v12m-6-6h12m229-124v12m-6-6h12" stroke="#DE8F62" stroke-width="3"/>
+</g></svg>
