@@ -106,12 +106,12 @@ function openSheet(title,content,kind='generic',keep=false){
  document.body.classList.add('modal');
  $('.sheetbody',sheet).scrollTop=prev;
 }
-function closeSheet(){peek=null;if(sheet.open)sheet.close();sheet.replaceChildren();document.body.classList.remove('modal');sheetState='';help=null;cardSource=null;editCard=null;}
+function closeSheet(){peek=null;stagedCatalog=null;if(sheet.open)sheet.close();sheet.replaceChildren();document.body.classList.remove('modal');sheetState='';help=null;cardSource=null;editCard=null;}
 sheet.addEventListener('cancel',e=>{e.preventDefault();closeSheet()});
 sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientY<r.top||e.clientX<r.left||e.clientX>r.right||e.clientY>r.bottom)closeSheet()}});
 const navs=[['home','首页'],['bank','题库'],['en','英语'],['errors','错题'],['create','制卡']];
 function nav(mobile=false){
- const active=view==='words'?'en':view==='history'?'errors':view;
+ const active=view==='words'?'en':view==='history'?'errors':view==='study'?'home':view;
  return `<nav aria-label="${mobile?'底部导航':'主导航'}" class="${mobile?'mobile-nav':'topnav'}">${navs.map(([k,l])=>btn(`${mobile?ic(k,21):''}<span>${l}</span>${k==='errors'&&due.length?'<i class="dot"></i>':''}`,'go',active===k?'active':'',k,active===k?'aria-current="page"':'')).join('')}</nav>`;
 }
 const head=()=>`<header class="top"><div class="wrap headrow">${btn('<img src="'+logo+'" alt=""/><span>NCLEX <b>练习簿</b></span>','go','brand','home','aria-label="NCLEX 练习簿首页"')}${nav()}<div class="headtools">${ib('info','考纲与来源','sources')}${ib('settings','设置与备份','settings')}</div></div></header>`;
@@ -132,8 +132,193 @@ function resumeInfo(r){return `${enc(r.name)} · 第 ${r.pos+1} / ${r.ids.length
 function overview(){
  return `<div class="metrics"><div><b>${done}<small> / 284</small></b><span>独立题进度</span></div>${btn(`<b>${due.length}</b><span>待复习 ${ic('go',13)}</span>`,'go','metric-btn','errors')}<div><b>${done?accuracy+'<small>%</small>':'—'}</b><span>首答正确率</span></div></div>`;
 }
+// Each lesson reuses the permanent question IDs. The schedule has no calendar locks.
+const lessons=data.lessons||[];
+const unitNames=['读题与护理安全','循环、呼吸与用药','系统评估与变化','母婴、沟通与综合'];
+const lessonOfID=new Map(lessons.flatMap((lesson,i)=>lesson.ids.map(id=>[id,i])));
+const lessonOfRun=r=>r?.kind==='lesson'?lessonOfID.get(r.ids[0]):-1;
+let chosenLesson=-1;
+function courseState(){
+ const attempts=lessons.map(()=>new Map());
+ for(const a of s.history){
+  if(a.mode!=='lesson')continue;
+  const i=lessonOfID.get(a.q);
+  if(i!==undefined&&!attempts[i].has(a.q))attempts[i].set(a.q,a);
+ }
+ const pending=lessons.map(()=>-1);
+ [s.run,...s.paused].forEach((r,k)=>{
+  const i=lessonOfRun(r);
+  if(i>=0&&r.results.length<r.ids.length&&pending[i]<0)pending[i]=k;
+ });
+ return lessons.map((l,i)=>{
+  const answered=l.ids.map(id=>attempts[i].get(id)).filter(Boolean);
+  const todo=l.ids.filter(id=>!attempts[i].has(id));
+  const misses=answered.filter(a=>!a.ok&&due.includes(a.q)).map(a=>a.q);
+  return {i,l,answered,todo,misses,resume:pending[i],complete:!todo.length};
+ });
+}
+function nextLesson(rows=courseState()){
+ const active=lessonOfRun(s.run);
+ if(active>=0&&!rows[active].complete)return active;
+ return rows.find(r=>r.resume>=0)?.i??rows.find(r=>!r.complete)?.i??(rows.length-1);
+}
+function lessonCard(){
+ if(!lessons.length)return '';
+ const rows=courseState(),i=nextLesson(rows),n=rows.filter(r=>r.complete).length;
+ const label=n===rows.length?'回顾各课记录':'第 '+(i+1)+' 课　'+lessons[i].title;
+ return btn(`<span class="study-icon">${ic('clock',21)}</span><span class="study-title"><b>60 分钟学习计划</b><small>${enc(label)}</small></span><span class="study-n">${n} / ${lessons.length}</span>${ic('go',18)}`,'study','study-link panel');
+}
+function chooseLesson(v){
+ const i=v===''?-1:Number(v);
+ chosenLesson=lessons[i]?i:nextLesson();s.lessonView=chosenLesson;
+ if(view!=='study')go('study');
+ else{save();render()}
+}
+function openLessons(){
+ const rows=courseState();
+ openSheet('选择课程',unitNames.map((title,g)=>{
+  const list=rows.slice(7*g,7*g+7);
+  const n=list.filter(o=>o.complete).length;
+  return `<div class="lesson-chapter"><div class="split"><h3>${g+1}　${title}</h3><small>${n} / 7</small></div>
+  ${list.map(({i,l,answered,complete})=>btn(
+    `<span>${String(i+1).padStart(2,'0')}</span><b>${enc(l.title)}</b><small>${complete?ic('check',16)+' 完成':answered.length?answered.length+' / 6':'未做'}</small>${ic('go',16)}`,
+    'lessonPick','lesson-row'+(i===chosenLesson?' selected':''),i)).join('')}</div>`
+ }).join(''),'lessons');
+ const sel=$('.lesson-row.selected',sheet);
+ if(sel)sel.scrollIntoView({block:'center'});
+}
+function lessonReport(row){
+ const {i,l,answered:aa,misses}=row;
+ const independent=aa.filter(a=>!a.reads.length);
+ const displayed=aa.filter(a=>a.reads.length);
+ const prior=aa.filter(a=>a.trial);
+ const changed=prior.filter(a=>!trialRight(a.trial,Q[a.q])&&a.ok);
+ const repeated=aa.filter(a=>first[a.q]?.id!==a.id);
+ const counts=tags.map((t,i)=>aa.filter(a=>a.tags.includes(i)).length);
+ const score=list=>list.filter(a=>a.ok).length+'/'+list.length;
+ const flagged=collectLines(aa).filter(line=>line.kind!=='看过设问').map(line=>line.label);
+ const parts=[
+ 'NCLEX 第 '+(i+1)+' 课　'+l.title,
+ '本课首次提交答对 '+score(aa)+'，其中以前做过 '+repeated.length+' 题。',
+ (independent.length?'独立答对 '+score(independent):'每题均求助')+'，'+(displayed.length?'用过读题辅助后答对 '+score(displayed):'未使用读题辅助')+'。',
+ '先试选再求助 '+prior.length+' 题，求助后改对 '+changed.length+' 题。',
+ '自标原因　'+tags.map((t,j)=>t+' '+counts[j]).join('，')+'。',
+ '本课首轮错题　'+(aa.filter(a=>!a.ok).map(a=>a.q).join('、')||'无')+'。目前仍需复习　'+(misses.join('、')||'无')+'。'
+ ];
+ if(flagged.length)parts.push('标记或制卡的位置　'+flagged.join('，')+'。');
+ return parts.join('\n');
+}
+function reportWindow(i){
+ const row=courseState()[i];if(!row?.answered.length)return;
+ openSheet('学习小结',`<label class="field">本课统计、题号与标记位置<textarea id="report-text" readonly rows="9">${enc(lessonReport(row))}</textarea></label>
+ <p class="fine">复制后可发给学习伙伴或老师。不会自动发送，不包含你写的词卡和笔记。</p>
+ <div class="rowactions">${btn('关闭','close','soft')}${btn('复制小结','copyStudy','primary')}</div>`,'report');
+}
+async function copyText(selector,message){
+ const t=$(selector,sheet);if(!t)return;
+ try{await navigator.clipboard.writeText(t.value);toast(message)}
+ catch{t.focus();t.select();t.setSelectionRange(0,t.value.length);toast('已全选，请使用系统的复制功能')}
+}
+function studyReading(i,pos=0,revealed=false){
+ const lesson=lessons[i],id=lesson?.cards[pos],w=W[id];if(!w)return;
+ openSheet('读题热身',`<div class="split"><span class="pill">第 ${i+1} 课</span><small>${pos+1} / ${lesson.cards.length}</small></div>
+ <div class="study-term"><div class="split"><h3 lang="en">${enc(w.en)}</h3><div class="tools">${soundBtn(w)}</div></div>
+ <p class="eng" lang="en">${highlight(w.ex,w.en)}</p>
+ ${revealed?`<p class="peek-meaning">${enc(w.zh)}</p>`:'<p class="fine">先试着用中文说出这个词在句中的意思。</p>'}</div>
+ <div class="rowactions">${btn('返回课程','close','soft')}${revealed?pos===lesson.cards.length-1?btn('完成热身','close','primary'):btn('下一张 '+ic('arrow',16),'lessonTerm','primary',i+':'+(pos+1)):btn(ic('eye',18)+' 看词义','lessonTerm','primary',i+':'+pos+':1')}</div>`,'lessonTerm');
+}
+function lessonSession(i){
+ const row=courseState()[i];if(!row)return;
+ chosenLesson=i;
+ if(row.resume>=0)return resume(row.resume);
+ if(!row.todo.length)return chooseLesson(i);
+ const ids=row.todo;
+ startRun(ids,'第 '+(i+1)+' 课 · '+row.l.title,'lesson',Q[ids[0]].time?Q[ids[0]].section:'');
+}
+function lessonFeedback(row,short=false){
+ const {i,answered,misses,complete,l}=row;
+ if(!answered.length)return '';
+ const grade=answered.filter(a=>a.ok).length;
+ const independent=answered.filter(a=>a.reads.length===0), changed=answered.filter(a=>a.trial&&!trialRight(a.trial,Q[a.q])&&a.ok);
+ const marked=answered.filter(a=>a.tags.length>0);
+ const lines=collectLines(answered);
+ const changes=answered.filter(a=>a.trial);
+ const plain=independent.length?independent.filter(a=>a.ok).length+'/'+independent.length:'—';
+ const tagged=tags.map((t,k)=>[t,answered.filter(a=>a.tags.includes(k)).length]).filter(t=>t[1]);
+ return `<section class="panel study-review">
+ <div class="split"><h2>${complete?'本课复盘':'已做部分'}</h2>${btn(ic('chat',16)+' 复制小结','lessonReport','textlink',i)}</div>
+ <div class="lesson-stats"><div><b>${grade}/${answered.length}</b>课内首答正确</div><div><b>${plain}</b>未求助答对</div><div><b>${changes.length?changed.length+'/'+changes.length:'—'}</b>求助后改对</div></div>
+ <p class="fine">“求助后改对”只比较先试选再求助的题。查词前没选答案的不计入这项。重复练习不改写课内首答。</p>
+ <p class="fine">${marked.length?'自标原因　'+tagged.map(([tag,n])=>tag+' '+n).join('　'):'答完可在解析里标记自己卡在词、句子、判断还是计算。'}</p>
+ ${complete?`<div class="lesson-check"><b>用自己的话说一遍</b><p>${enc(l.reflect)}</p></div>`:''}
+ ${lines.length?btn(ic('bookmark',17)+' 复习本课原句 · '+lines.length+' 句','lessonLines','soft full',i):''}
+ ${complete?catalogCard(i):''}
+ ${misses.length?btn('重做本课错题 · '+misses.length+' 题','lessonRetry','soft full',i):''}
+ ${short?'':`<details class="study-history"><summary>回看作答和解析 ${ic('down',16)}</summary>${answered.map(a=>historyRow(a,true)).join('')}</details>`}
+ </section>`;
+}
+function studyPage(){
+ const rows=courseState(), index=lessons[chosenLesson]?chosenLesson:nextLesson(rows);
+ chosenLesson=index;
+ const row=rows[index],{i,l,answered,todo,misses,complete}=row;
+ const total=rows.filter(r=>r.complete).length;
+ const group=Math.floor(i/7);
+ const hasUnseen=qs.some(q=>!q.time&&!last[q.id]);
+ const dueBefore=rows.slice(0,i).flatMap(r=>r.misses).slice(0,3);
+ const nextRow=rows.slice(i+1).find(r=>!r.complete)||rows.find(r=>!r.complete);
+ const intro=complete?'已完成 6 题':answered.length?'已完成 '+answered.length+' / 6 题':Q[l.ids[0]].time?'连续病例 · 按时序作答':'6 道题 · 可随时暂停';
+ const planBtn=complete?(nextRow?btn('查看第 '+(nextRow.i+1)+' 课 '+ic('arrow',17),'lessonPick','primary full',nextRow.i):btn((hasUnseen?'练习剩余未做题':due.length?'回顾待复习题':'再练一组综合题')+' '+ic('arrow',17),'unseenMix','primary full')):btn((row.resume>=0||answered.length?'继续本课 · 还剩 '+todo.length+' 题':'开始本课 · 6 题')+ic('arrow',17),'lessonStart','primary full',i);
+ return `<main class="wrap narrow study-page">
+ <div class="split study-top">${btn(ic('back',16)+' 首页','go','textlink','home')}${btn(ic('list',17)+' 全部 28 课','lessonList','textlink')}</div>
+ <div class="split study-head"><h1>60 分钟学习计划</h1><small>${total} / 28 课</small></div>${bar(total,28)}
+ <section class="panel study-box">
+ <div class="split"><span class="pill">第 ${i+1} 课</span><small>${unitNames[group]}</small></div>
+ <h2>${enc(l.title)}</h2><p class="study-hint">${enc(l.read)}</p>
+ <div class="lesson-path">
+ <div><b>5 分钟</b><span>回想 3 个词或短语</span>${btn('热身 '+ic('go',14),'lessonTerm','textlink',i+':0')}</div>
+ <div><b>25 分钟</b><span>${intro}</span></div>
+ <div><b>20 分钟</b><span>读解析，给错题和猜对的题标原因</span></div>
+ <div><b>10 分钟</b><span>口述判断依据，复习旧错题或词卡</span></div>
+ </div>
+ ${planBtn}
+ ${!complete?'<p class="fine">先选好答案，再按需查词。只按最终提交计分。</p>':''}
+ ${dueBefore.length?btn('复习以前的 '+dueBefore.length+' 道错题','retryList','textlink full',dueBefore.join(',')):''}
+ </section>
+ ${lessonFeedback(row)}
+ <div class="study-catalog">${!complete||!catalog?catalogEntry():''}${btn(ic('list',16)+' 澳洲 OBA 清单','oba','textlink','list')}</div>
+ <details class="plan-rules"><summary>这套计划怎么用？ ${ic('down',16)}</summary>
+ <p>澳洲 OBA 的 RN 笔试采用 NCLEX-RN。申请进度与学习进度分开，查看「澳洲 OBA 清单」可核对材料。</p>
+ <p>按课次推进，一天一课或拆成两段。时间是建议，页面不会到点交卷。第 1、7、21、28 课包含跨主题练习，第 14、23 课各有一组连续病例。</p>
+ <p>从原题库选取 156 道临床题和 12 道计算题，共 168 个不同编号。计划与题库共用历史和错题进度。课程只统计通过「开始本课」提交的题目，课内首答和首页首次作答可能不同。课程练习不会预测考试结果。</p>
+ <p>先完整试选，再点词或打开读题辅助，提交后可以对比前后选择。改对可能也来自再思考，请结合自己的标记判断原因。复制小结后可自行粘贴到聊天里。</p>
+ </details>
+ ${footer()}</main>`;
+}
+function logReading(target,tab){
+ if(!target||target.q||target.reads.includes(tab))return;
+ const q=currentQ();
+ if(!target.reads.length&&target.kind==='lesson'&&q&&ready(q,target)){
+  target.trial={picks:calcField(target,q)?[]:[...target.picks].sort(),field:calcField(target,q)?normalizeAnswer(target.field):null};
+ }
+ target.reads.push(tab);save();
+}
+function trialRight(x,q){
+ const keys=correctOf(q);
+ return x.field===null?x.picks.length===keys.length&&keys.every(i=>x.picks.includes(i)):Number(x.field)===Number(q.calc.good);
+}
+function trialText(a,q){
+ if(!a.trial)return '';
+ const text=a.trial.field===null?a.trial.picks.map(n=>letters[n]).join('、'):a.trial.field+' '+q.calc.unit;
+ const status=trialRight(a.trial,q)?a.ok?'初选与提交都正确':'初选正确，提交时改错了':a.ok?'求助后改对':'复盘时再看判断依据';
+ return `<div class="trial"><b>${status}</b><p>首次求助前　${enc(text)}　→　提交　${answerText(a)}</p><small>只按提交答案计分。初选可能还没选完。</small></div>`;
+}
+
 function home(){
  const r=s.run;
+ const current=lessons.length?nextLesson():-1;
+ const schedule=lessons[current];
+ const readyPlan=!r&&schedule;
+ const completed=readyPlan&&courseState().every(row=>row.complete);
  let cs=classes.filter(c=>c.type==='A').slice(0,3);
  if(done){
   const recent=[...new Set(s.history.slice().reverse().map(a=>Q[a.q]?.section))].filter(x=>C[x]);
@@ -144,11 +329,12 @@ function home(){
  <section class="hero panel"><div class="hero-band">
  <div class="herotext">
  <div class="eyebrow"><i></i> NCLEX-RN <span>·</span> 2026 考纲</div>
- <h1>${r?'接着上次练习':done?'再练 5 道题':'今天先练 5 题'}</h1>
- <p>${r?resumeInfo(r):'英文读题，中文逐项解析'}</p>
- ${btn(`${r?'继续练习':'开始练习'} ${ic('arrow',19)}`,r?'resume':'quick','primary start')}
+ <h1>${r?'接着上次练习':readyPlan?completed?'回顾学习计划':'今天学 1 小时':'今天先练 5 题'}</h1>
+ <p>${r?resumeInfo(r):readyPlan?completed?'已完成全部 28 课':'第 '+(current+1)+' 课 · '+enc(schedule.title):'英文读题，中文逐项解析'}</p>
+ ${btn(`${r?'继续练习':readyPlan?'打开学习计划':'开始练习'} ${ic('arrow',19)}`,r?'resume':readyPlan?'study':'quick','primary start')}
  </div><img class="heroart" src="${art}" alt="带听诊器和铅笔的护理练习簿"></div>
  ${overview()}${bar(done,284,'homebar')}</section>
+ ${readyPlan?btn(`<span class="study-icon">${ic('shuffle',21)}</span><span class="study-title"><b>快速练 5 题</b><small>零散时间练习 · 优先未做题</small></span>${ic('go',18)}`,'quick','study-link panel'):lessonCard()}
  ${sub('学习工具',btn('考纲与样题 '+ic('go',15),'sources','textlink'))}
  <section class="modules">${homeBtn('bank','临床题库','188 临床<span class="room"> · 96 计算</span><span class="tight"> · 96 计算</span>','bank')}${homeBtn('en','护理英语','200 词卡<span class="room"> · 双语自测</span><span class="tight"> · 自测</span>','en')}${homeBtn('errors','错题本',due.length?due.length+' 题待复习':'错因与复习记录','errors')}${homeBtn('create','制卡',s.cards.length?s.cards.length+' 张自制词卡':'记录生词与原句','create')}</section>
  <div class="homecols"><section>${sub('章节进度',btn('全部章节 '+ic('go',15),'go','textlink','bank'))}
@@ -256,7 +442,7 @@ function grade(){
  const v=typed?normalizeAnswer(r.field):null;
  const picks=typed?q.ops.map((o,i)=>Number(o[0].split(' ')[0])===Number(v)?i:-1).filter(i=>i>=0):[...r.picks].sort();
  const ok=typed?Number(v)===Number(q.calc.good):picks.length===answer.length&&picks.every(p=>answer.includes(p));
- const a={edition:r.edition||1,id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],wordNotes:[...(r.wordNotes||[])],tags:[]};
+ const a={...(r.trial?{trial:r.trial}:{}),edition:r.edition||1,id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],wordNotes:[...(r.wordNotes||[])],tags:[]};
  r.at=a.date;r.results.push(a.id);s.history.push(a);measure();save();
  render(true);
  const target=$('#verdict');
@@ -265,11 +451,11 @@ function grade(){
 function next(){
  const r=s.run;if(!r||!currentAttempt())return;
  if(r.pos+1>=r.ids.length){s.summary=r;clearRun(r.id);go('summary');return}
- r.pos++;r.at=Date.now();r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];r.wordNotes=[];save();render();
+ r.pos++;r.at=Date.now();r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];r.wordNotes=[];delete r.trial;save();render();
 }
 function reviewHistory(aid){
  const a=attemptById(aid);if(!a)return;
- previousList=view==='summary'?'summary':'errors';listScroll=window.scrollY;reviewAttempt=aid;go('history');
+ previousList=view==='summary'?'summary':view==='study'?'study':'errors';listScroll=window.scrollY;reviewAttempt=aid;go('history');
 }
 function caseHistory(q){
  if(!q.time)return '';
@@ -336,6 +522,7 @@ function detailsAfter(q,a,review=false){
  ${!a.ok&&isMulti(q)?`<p>${lost.length?'漏选 '+lost.map(i=>letters[i]).join('、')+'　':''}${wrong.length?'误选 '+wrong.map(i=>letters[i]).join('、'):''}</p>`:''}
  </div></div>
  <div class="post-meta"><span>${enc(q.title)}</span>${review?fmtDate(a.date,true):a.ok?(attemptsFor(a.q).some(t=>!t.ok)?'已从待复习移出':'已记录'):'已加入错题本'}</div>
+ ${trialText(a,q)}
  ${q.calc?`<div class="formula"><b>计算过程</b><p>${enc(q.calc.method)}。</p>${typed&&!a.ok&&a.picks.length===0?'<p>请核对所求单位、换算方向及题目要求的取舍位数。</p>':''}<small>数值为模拟条件，仅用于数学练习。</small></div>`:''}
  <section class="post-block"><div class="split"><h3>这题卡在哪里？</h3><span class="muted tiny">可多选 · 自动保存</span></div>
  <div class="chipset">${tags.map((x,i)=>btn((a.tags.includes(i)?ic('check',14):'')+x,'tag','chip '+(a.tags.includes(i)?'on':''),i,chosen(a.tags.includes(i)))).join('')}</div>
@@ -355,7 +542,7 @@ function quiz(review=false){
  const r=s.run,a=review?attemptById(reviewAttempt):currentAttempt(), q=review?Q[a?.q]:currentQ();
  if(!q)return '';
  const c=C[q.section],multi=isMulti(q),num=q.calc&&(a?a.field!==null:r.mode),k=review?'答题回顾':r.name,flow=review?'listBack':'exit',goBack='';
- const sectionTitle=review?'答题回顾':r.kind==='mix'?'综合练习':types[c.type];
+ const sectionTitle=review?'答题回顾':r.kind==='lesson'?'计划练习':r.kind==='mix'?'综合练习':types[c.type];
  const count=review?'':`<span class="qcount">${r.pos+1}<small> / ${r.ids.length}</small></span>`;
  return `<div class="practice${tapOn()?' lookup-on':''}"><header class="qhead"><div class="qwrap qtop">${ib('back',review?'返回列表':'暂停并返回',flow,goBack)}<div class="qtop-title"><b>${enc(k)}</b>${count}</div>
  ${ib('settings','阅读设置与备份','settings')}</div>${review?'':bar(r.pos+Number(!!a),r.ids.length)}</header>
@@ -374,7 +561,7 @@ function quiz(review=false){
  ${a?detailsAfter(q,a,review):''}
  </main>
  <div class="qbottom"><div class="qwrap controlrow">
- ${review?btn(ic('back',16)+(previousList==='summary'?'本轮结果':'错题本'),'listBack','soft')+btn('重练此题 '+ic('arrow',18),'one','primary flex1',q.id):
+ ${review?btn(ic('back',16)+(previousList==='summary'?'本轮结果':previousList==='study'?'返回课程':'错题本'),'listBack','soft')+btn('重练此题 '+ic('arrow',18),'one','primary flex1',q.id):
  a?btn(ic('help',18)+' 拆句','help','soft','0')+btn((r.pos+1>=r.ids.length?'本轮结果':'下一题')+ic('arrow',18),'next','primary flex1'):
  btn(ic('back',17)+' 暂停','exit','mutebtn')+btn('提交答案','grade','primary flex1','',ready(q,r)?'':'disabled')} 
  </div></div></div>`;
@@ -384,12 +571,14 @@ function resultPage(){
  if(!r)return '';
  const list=r.results.map(attemptById).filter(Boolean),score=list.filter(a=>a.ok).length;
  const miss=list.filter(a=>!a.ok&&due.includes(a.q)).map(a=>a.q);
+ const j=lessonOfRun(r),row=j>=0?courseState()[j]:null;
  const tcounts=tags.map((tag,i)=>list.filter(a=>a.tags.includes(i)).length);
  return `<main class="wrap narrow result">${title('本轮完成',enc(r.name)+' · '+list.length+' 题')}
  <section class="panel resulttop"><big>${score}<small> / ${list.length}</small></big><p>本轮答对 · 正确率 ${pct(score,list.length)}%</p>
  <p>${list.filter(a=>a.reads.length).length} 题用过读题辅助　·　${miss.length} 题待复习</p>
  <div class="chipset">${tags.map((v,i)=>tcounts[i]?`<span class="chip">${v}　${tcounts[i]}</span>`:'').join('')}</div>
- <div class="rowactions">${btn('返回首页','finish','soft','home')}${miss.length?btn('复习本轮错题','finish','primary','retry'):btn('再练 5 题','finish','primary','new')}</div></section>
+ ${row?`<div class="rowactions">${btn('返回首页','finish','soft','home')}${btn('回到学习计划','lessonPick','primary',j)}</div>`:`<div class="rowactions">${btn('返回首页','finish','soft','home')}${miss.length?btn('复习本轮错题','finish','primary','retry'):btn('再练 5 题','finish','primary','new')}</div>`}</section>
+ ${row?lessonFeedback(row,true):''}
  ${sub('逐题回顾')}<div class="panel rows">${list.map(a=>historyRow(a,true)).join('')}</div>${footer()}</main>`;
 }
 function parts(q,prior=false){
@@ -418,7 +607,7 @@ function IDofPage(){return view==='history'?attemptById(reviewAttempt)?.q:curren
 function openHelp(tab=0,qid=IDofPage(),line=null,termScope='all'){
  const q=Q[qid],a=ask[q.ask],prior=qid!==IDofPage(), target=helpFocus();
  if(!target)return;
- if(!target.q&&!target.reads.includes(tab)){target.reads.push(tab);save()}
+ logReading(target,tab);
  help={qid,tab,line,termScope};const options=parts(q,prior);
  let inner='';
  if(tab===0){
@@ -662,7 +851,7 @@ function defineAt(v,b,wordIndex){
  const active=crop(phrase);
  peek={source:id,line,ex:ex.slice(from,to).trimEnd(),phrase:active,word:crop(unit),active,anchor:b};
  const t=helpFocus();
- if(!t.q&&!t.reads.includes(1)){t.reads.push(1);save()}
+ logReading(t,1);
  showDefinition();
 }
 function showDefinition(){
@@ -940,6 +1129,99 @@ function errs(){
  ${list.length?`<div class="panel rows">${list.map(a=>historyRow(a)).join('')}</div>`:empty(key==='lang'?'en':'check',errorFilter!==''?'暂无这类标记':key==='todo'?'没有待复习的题目':key==='lang'?'还没有读题记录':'暂无记录',key==='lang'?'看过的拆句、收藏的词和标记的原句会出现在这里。':'提交练习后会自动记录结果。',btn('打开题库','go','soft','bank'))}
  ${footer()}</main>`;
 }
+// Optional local checklist. Nothing here is an official status or an application.
+const obaSources={
+ "port": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Self-check-and-Portfolio/Portfolio",
+ "steps": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Self-check-and-Portfolio/Steps-after-Self-check",
+ "login": "https://www.ahpra.gov.au/Login",
+ "cert": "https://www.ahpra.gov.au/Registration/Applying-for-registration/Certifying-Documents",
+ "tr": "https://www.ahpra.gov.au/Registration/Applying-for-registration/Translating-Documents",
+ "rn": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Registered-nurses",
+ "mcq": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Multiple-choice-question-exam",
+ "osce": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Objective-structured-clinical-exam",
+ "contact": "https://www.ahpra.gov.au/About-Ahpra/Contact-Us/Make-an-Enquiry",
+ "reg": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Registration/Applying-for-registration",
+ "eng": "https://www.nursingmidwiferyboard.gov.au/Registration-Standards/English-language-skills.aspx",
+ "cat": "https://www.nclex.com/computerized-adaptive-testing.page",
+ "audit": "https://www.nclex.com/test-plans.page",
+ "prev": "https://www.nclex.com/prepare.page"
+};
+const obaKey='nclex.oba.checks.v1';
+const obaChecklist=[
+ ['profile','确认评估路径和当前任务','核对 Self-check 结果、Orientation Part 1 完成状态和个人页面的截止日。'],
+ ['identity','核对身份与姓名','按页面要求准备身份证明。核对护照拼写、联系方式与改名证明（如适用）。'],
+ ['award','备齐相关学历证明','逐项比对 Self-check 中的院校、课程、学历名称及颁发的证书。'],
+ ['transcript','取得完整成绩单','逐份核对姓名、学年、课程和页数。授予学位和完成课程的日期可能不同。'],
+ ['extra','检查有条件的要求','仅在适用时准备额外证据。学历待评估者需原监管机构颁发的原始注册证书副本。如在建立 Portfolio 前 10 年内通过 NCLEX-RN，须上传通过证明。'],
+ ['certified','查验认证副本','授权人员须当面核对原件。多页文件还需逐页简签、编号，首页按要求签署认证声明。'],
+ ['translation','核对完整英文翻译','非英文文件须附完整译文，核对译者资质、原文认证副本和英文签署声明。'],
+ ['review','提交前逐一检查','确认扫描件清晰、页码齐全、原文译文对应。在官方系统内提交后，另存确认信息。']
+];
+const obaMessage=`Dear IQNM team,
+
+Could you please confirm whether a deadline applies to submitting my RN Portfolio and where I can find it in my dashboard?
+
+The NMBA MCQ webpage refers to completing the exam within 180 days after the Portfolio is established. Page 6 of the RN MCQ Candidate Handbook dated 7 July 2026 refers to registering within 180 days of the dashboard moving to the MCQ stage.
+
+Which event starts the 180-day period in my case, and does it apply to registering with Pearson VUE or sitting the exam? How does this interact with the 90-day ATT validity period?
+
+Thank you for your help.`;
+function obaDone(){
+ try{
+  const a=JSON.parse(localStorage.getItem(obaKey));
+  return new Set(obaChecklist.map(r=>r[0]).filter(k=>Array.isArray(a)&&a.includes(k)));
+ }catch{return new Set()}
+}
+function setObaCheck(input){
+ const keys=obaDone();
+ if(input.checked)keys.add(input.value);else keys.delete(input.value);
+ try{
+  if(keys.size)localStorage.setItem(obaKey,JSON.stringify([...keys]));
+  else localStorage.removeItem(obaKey);
+  const n=$('#oba-count',sheet);
+  if(n)n.textContent=keys.size+' / '+obaChecklist.length;
+ }catch{input.checked=!input.checked;toast('勾选未保存，请检查本机存储权限')}
+}
+function obaPanel(tab='list'){
+ const ref=(title,k)=>link(title,obaSources[k]), done=obaDone();
+ const list=`<div class="split oba-status"><h3>Portfolio 自查</h3><small id="oba-count" aria-live="polite">${done.size} / ${obaChecklist.length}</small></div>
+ <p class="tiny">仅在本机记录勾选，不进入学习备份。这里不接收证件，也不会向 Ahpra 提交。请按个人页面逐项核对。</p>
+ <div class="oba-list">${obaChecklist.map(([id,title,note])=>`<label><input type="checkbox" name="obaCheck" value="${id}" ${done.has(id)?'checked':''}><span><b>${enc(title)}</b><small>${enc(note)}</small></span></label>`).join('')}</div>
+ <h3>官方材料说明</h3>
+ ${ref('NMBA · Portfolio 文件与审核','port')}
+ ${ref('Ahpra · 可认证人员与声明格式','cert')}
+ ${ref('Ahpra · 翻译资质与提交要求','tr')}
+ ${ref('Ahpra · 官方登录入口（建议用电脑）','login')}
+ ${btn('下一步　MCQ 报名与期限 '+ic('go',16),'oba','soft full','exam')}`;
+ const exam=`<h3>从 Portfolio 到考试</h3>
+ <p>按 Stream B 路径，先完成 Orientation Part 1 与 Portfolio。等 IQNM 页面确认可进入 MCQ 后，再通过页面链接到 Pearson VUE 报名缴费。RN 的 MCQ 使用 NCLEX-RN。</p>
+ <p class="warning"><b>官方对 180 天的表述有差异</b><br>NMBA 问答写 Portfolio 建立后 180 天内完成考试。2026 年 7 月 7 日版 RN 手册第 6 页写 IQNM 页面进入 MCQ 阶段后 180 天内完成报名。请尽早向 Ahpra 确认本人起算日和要完成的动作，安排时给实际考试留足时间。</p>
+ ${ref('NMBA · MCQ 问答与 180 天说明','mcq')}
+ ${ref('NMBA · RN 页面和考生手册（页末）','rn')}
+ <h3>ATT 与考试日期</h3><p>Ahpra 确认考试资格后，Pearson VUE 会发出考试授权通知（ATT）。按手册第 9 页，通常要在授权日起 90 天内预约并参加考试，务必核对通知中的起止日期。不要把两个期限相加。</p>
+ <p>MCQ 通过后还有澳洲现场 OSCE。后续注册需另满足英语等要求。本站用于 MCQ 读题和判断训练，不办理注册，不预测考试结果。</p>
+ ${btn('用英文询问期限 '+ic('go',16),'oba','soft full','ask')}
+ ${ref('NMBA · Self-check 后各阶段','steps')}
+ ${ref('NMBA · OSCE 与后续时间要求','osce')}
+ ${ref('NMBA · 注册申请','reg')}
+ ${ref('NMBA · 英语标准','eng')}`;
+ const ask=`<h3>询问 Portfolio 和 MCQ 截止日</h3>
+ <p>先核对个人通知。若期限不明确，可自行把下面的英文贴到 Ahpra 官方咨询表。类别可选 <span lang="en">IQNM OBA model</span>，职业选 <span lang="en">Nurse</span>。</p>
+ <textarea id="oba-text" class="eng" lang="en" readonly rows="10" aria-label="询问期限的英文模板">${enc(obaMessage)}</textarea>
+ ${btn('复制英文','copyOba','soft full')}
+ <p class="tiny">仅复制文字，不会自动发送。请只在官方渠道填写所需个人信息。</p>
+ ${ref('Ahpra · 在线咨询表','contact')}`;
+ openSheet('澳洲 OBA · RN',`<div class="prose oba-panel">
+ ${tabs([['list','材料核对'],['exam','报名期限'],['ask','英文询问']],tab,'oba')}
+ ${tab==='exam'?exam:tab==='ask'?ask:list}
+ <p class="tiny">依据公开信息整理 · 2026 年 12 月核对。请以个人通知及官方后续更新为准。</p></div>`,'oba');
+}
+function showObaLink(){
+ if(location.hash!=='#oba')return;
+ try{const url=new URL(location.href);url.hash='';history.replaceState(history.state,'',url)}catch{}
+ obaPanel();
+}
+
 function sources(){
  openSheet('考纲、样题与出处',`<div class="prose">
  <h3>2026 NCLEX-RN 考纲</h3><p>现行版本适用于 2026 年 4 月 1 日至 2029 年 3 月 31 日。按八类 Client Needs 组织 80 道专项题，另有 96 道系统情境题、两组各 6 问的连续病例。</p>
@@ -947,9 +1229,13 @@ function sources(){
  ${link('2026 RN Test Plan · 官方 PDF','https://www.nclex.com/files/2026_rn_test-plan.pdf')}
  ${link('官方公开样题与考试预览 · Sample Pack','https://www.nclex.com/prepare.page')}
  ${link('NCSBN · 临床判断测量模型','https://www.nclex.com/clinical-judgment-measurement-model.page')}
+ <h3>澳洲 OBA · 注册护士</h3><p>RN 的 MCQ 采用 NCLEX-RN。这里提供英文读题和临床判断练习，后续的 OSCE 为独立的临床考试。本站为独立备考工具，未获 NMBA 或 Ahpra 认可。</p>
+ ${btn(ic('list',18)+' Portfolio 清单与报名期限','oba','soft full','list')}
+ ${link('NMBA · RN 考试信息与手册',obaSources.rn)}
+ ${link('NCSBN · 自适应考试与判定规则',obaSources.cat)}
  <h3>原创题库与计分</h3><p>本站为独立中文学习工具，未获 NCSBN 背书。所有情境、设问组合、选项、解析和例句均为学习用途原创编写，非官方真题。逐题参考链接在提交后显示，避免提前提示判断方向。</p>
  <p>共 188 道临床题（152 道单选、36 道多选）。12 种计算类型各 8 组模拟数据，共 96 道换数练习，合计 284 个独立题号。训练计分每题 1 分，多选须全选对且不误选。数值题按题设精度比较数值。本练习不模拟官方部分计分、自适应考试或预测通过率。</p>
- <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。首次五题为读题入门组合。病例仅在病例模式中顺序展开，复习时只显示截至该步的资料。</p>
+ <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。首次五题为读题入门组合。连续病例按时间顺序逐问展开，复习时只显示截至该步的资料。</p>
  <h3>医学英语与许可</h3>
  <p>系统分类与术语选取参考 Open Resources for Nursing（Open RN）《Medical Terminology》第 2 版。教材公开镜像标注 CC BY 4.0，个别素材依原书标注。此处重新组织词目，中文释义和临床例句另行编写，未复制原书插图或练习。NCLEX 读题短语为本站补充。</p>
  ${link('Medicine LibreTexts · Open RN 第 2 版在线全文',libUrl)}
@@ -961,6 +1247,120 @@ function sources(){
  <p class="warning">仅供备考，未经过独立临床专家逐题审校。用药、处置及剂量请核对最新药品说明、医嘱和当地流程。练习数值不可用于真实患者。</p>
  </div>`,'sources');
 }
+// Optional reference catalog. Only the local browser sees this data.
+// It never travels in a query string, the question bank, or a study backup.
+const catalogKey='nclex.reference.local.v1';
+let catalogFile=$('#catalog-file');
+if(!catalogFile){
+ catalogFile=document.createElement('input');catalogFile.type='file';catalogFile.hidden=true;
+ catalogFile.accept='application/json,.json';document.body.appendChild(catalogFile)
+}
+let catalog=null,stagedCatalog=null,catalogQuery='',catalogMax=12;
+function validateCatalog(t){
+ if(typeof t!=='string'||t.length>1500000)throw Error('size');
+ const c=JSON.parse(t);
+ const check=ok=>{if(!ok)throw Error('invalid catalog')};
+ const textOk=(v,n)=>typeof v==='string'&&v.trim().length>0&&v.length<=n;
+ const integer=(n,min,max)=>Number.isSafeInteger(n)&&min<=n&&n<=max;
+ const list=(a,n)=>Array.isArray(a)&&a.length<=n;
+ check(c?.format==='NCLEX-reference-index-1'&&list(c.files,50)&&integer(c.pdfs,1,c.files.length));
+ for(const [f,max] of c.files)check(textOk(f,32)&&integer(max,1,100000));
+ const pos=(n,p)=>integer(n,0,c.files.length-1)&&integer(p,1,c.files[n][1]);
+ check(list(c.lessons,28)&&c.lessons.length===28);
+ for(const r of c.lessons){
+  check(list(r,4)&&r.length>0);
+  for(const [a,p,b,n,t] of r)check(a<c.pdfs&&b>=c.pdfs&&pos(a,p)&&pos(b,n)&&textOk(t,70));
+ }
+ check(list(c.alerts,30));
+ for(const [i,title,note,url] of c.alerts){
+  check(integer(i,1,28)&&textOk(title,80)&&textOk(note,450)&&textOk(url,400));
+  const u=new URL(url);
+  check(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/(^|[.])(nih[.]gov|cdc[.]gov|nclex[.]com|ncsbn[.]org|openstax[.]org|who[.]int)$/.test(u.hostname));
+ }
+ check(list(c.topics,6000)&&c.topics.length>0);
+ for(const [t,rows] of c.topics){
+  check(textOk(t,64)&&list(rows,c.files.length)&&rows.length>0);
+  for(const [n,values] of rows)check(list(values,10000)&&values.length&&values.every(v=>pos(n,v)));
+ }
+ return c;
+}
+try{const raw=localStorage.getItem(catalogKey);if(raw)catalog=validateCatalog(raw)}catch{}
+function catalogSettings(){
+ const label=catalog?'更新索引':'导入资料索引';
+ return `<h3>私人资料索引</h3><p>${catalog?'本机已收录 '+catalog.topics.length+' 个检索词。可查页码、表格行号及课后参考。':'可选。选取配套的资料索引 JSON，在课程复盘时查看对应页码和表格行号。'}</p>
+ <p class="tiny">只在此浏览器处理。不上传资料，也不写入学习备份。换设备请单独导入。</p>
+ <div class="rowactions catalog-ops">${btn(ic('up',17)+label,'loadCatalog','soft')}${catalog&&!(view==='quiz'&&!currentAttempt())?btn('查资料','catalog','primary'):''}</div>
+ ${catalog?btn('移除本机索引','dropCatalogPrompt','textlink danger'):''}`;
+}
+function catalogEntry(){
+ return btn(ic('search',16)+(catalog?'查私人资料':'导入资料索引'),'catalog','textlink');
+}
+function catalogCard(i){
+ if(!catalog||!catalog.lessons[i])return '';
+ const rows=catalog.lessons[i],alerts=catalog.alerts.filter(a=>a[0]===i+1);
+ return `<section class="catalog-block"><div class="split"><b>本课资料</b>${catalogEntry()}</div>
+ ${alerts.map(cautionBlock).join('')}
+ ${rows.map(([a,p,b,n,t])=>`<p><b>${enc(t)}</b><small>${enc(catalog.files[a][0])} PDF 第 ${p} 页<br>工作簿 → ${enc(catalog.files[b][0])} 表第 ${n} 行</small></p>`).join('')}
+ <p class="fine">同一主题，PDF 和表格选一种查阅即可。请核实资料中的临床结论。</p></section>`;
+}
+function cautionBlock([i,title,note,url]){
+ return `<div class="catalog-note"><b>第 ${i} 课　${enc(title)}</b><p>${enc(note)}</p>${exlink('核对原始依据',enc(url))}</div>`;
+}
+function compactNumbers(values){
+ const v=[...new Set(values)].sort((a,b)=>a-b),spans=[];
+ for(let i=0;i<v.length;i++){
+  let a=v[i],b=a;
+  while(i+1<v.length&&v[i+1]===b+1){b=v[++i]}
+  spans.push(a===b?a:String(a)+'–'+b);
+ }
+ return spans.join('、');
+}
+function catalogResults(){
+ if(!catalog)return '';
+ const text=norm(catalogQuery);
+ if(!text)return `<p class="fine">输入关键词查 PDF 页码和工作表行号。目录标出词语出现的位置，不校验原文中的每个结论。</p>
+ <div class="chipset catalog-chips">${['digoxin','UAP','哮喘','胰岛素','卒中','heparin'].map(x=>btn(x,'searchCatalog','chip',x)).join('')}</div>
+ <div class="catalog-warning">${catalog.alerts.length?'资料核对':''}</div>${catalog.alerts.map(cautionBlock).join('')}`;
+ const hits=catalog.topics.filter(([w])=>norm(w).includes(text)).sort(([a],[b])=>Number(norm(b)===text)-Number(norm(a)===text)||a.length-b.length);
+ const alerts=catalog.alerts.filter(([,t,z])=>norm(t+z).includes(text));
+ const cards=hits.slice(0,catalogMax).map(([w,values],num)=>{
+  const vol=(pdf)=>values.filter(([k])=>pdf===(k<catalog.pdfs)).map(([k,ls])=>`<p><b>${enc(catalog.files[k][0])}</b>${compactNumbers(ls)}</p>`).join('');
+  const a=vol(true),b=vol(false);
+  return `<details class="catalog-hit" ${num===0?'open':''}><summary>${enc(w)}${ic('down',15)}</summary>
+  ${a?'<h4>PDF 页码</h4>'+a:''}${b?'<h4>Excel 工作表行号</h4>'+b:''}</details>`
+ }).join('');
+ return `<p class="fine">${hits.length?'匹配 '+hits.length+' 个关键词。打开自己的原文件，按下方数字定位。':'索引里没有匹配的关键词，试试中英文名称或更短的词。'}</p>${alerts.map(cautionBlock).join('')}${cards}${hits.length>catalogMax?btn('查看更多','moreCatalog','soft full'):''}`;
+}
+function showCatalog(){
+ if(!catalog)return openSheet('私人资料索引',`<div class="prose"><h3>把课后复盘和自己的资料对应起来</h3><p>选择随私人指南提供的索引 JSON 文件。导入后会在每课完成时显示对应的 PDF 页码和 Excel 行号。也可以输入中英文关键词查找。</p><p>此功能完全可选。无需上传 PDF、Excel 或答题记录。索引只保存在当前浏览器，换设备后要单独导入。</p><div class="rowactions">${btn('暂不导入','close','soft')}${btn('选择索引文件','loadCatalog','primary')}</div></div>`,'catalogInfo');
+ if(view==='quiz'&&!currentAttempt())return;
+ catalogQuery='';catalogMax=12;
+ openSheet('查私人资料',`<label class="search"><span>${ic('search',18)}</span><input type="search" id="catalog-query" aria-label="检索自己的资料" placeholder="中英文关键词或药名" maxlength="64" autocomplete="off"></label><div id="catalog-results">${catalogResults()}</div>`,'catalog');
+}
+function searchLocal(v){
+ const target=$('#catalog-query');if(!target||!catalog)return;
+ if(v!==undefined){catalogQuery=v;target.value=v;catalogMax=12}
+ $('#catalog-results').innerHTML=catalogResults();
+}
+catalogFile.addEventListener('change',async()=>{
+ const file=catalogFile.files[0];catalogFile.value='';if(!file)return;
+ const initial=sheetState;
+ try{
+  if(file.size>1500000)throw Error('too large');
+  const c=validateCatalog(await file.text());
+  if(!sheet.open||sheetState!==initial)return;
+  stagedCatalog=c;
+  openSheet('核对资料索引',`<div class="prose"><p>包含 ${c.pdfs} 份 PDF 的页码、${c.files.length-c.pdfs} 张工作表的行号和 ${c.topics.length} 个检索词。</p><p>${catalog?'替换本机的上一个资料索引。':''}不会更改练习进度、错题、自制卡或任何原文件。请只导入你信任的文件。</p><div class="rowactions">${btn('取消','close','soft')}${btn('保存在本机','saveCatalog','primary')}</div></div>`,'catalogConfirm');
+ }catch{toast('请选择配套的私人资料索引 JSON 文件')}
+});
+function commitCatalog(c){
+ try{
+  if(c)localStorage.setItem(catalogKey,JSON.stringify(c));
+  else localStorage.removeItem(catalogKey);
+ }catch{return toast('索引无法保存，请检查浏览器存储空间')}
+ catalog=c;stagedCatalog=null;closeSheet();render(true);toast(c?'已保存在本机，课后可查页码':'本机资料索引已移除');
+}
+
 function settings(){
  openSheet('设置与备份',`<div class="prose">
  <h3>英文阅读字号</h3>
@@ -971,11 +1371,12 @@ function settings(){
  <p>已完成 ${done} 道独立题，共 ${s.history.length} 次作答、${s.cards.length} 张自制卡。无登录、无云同步，答题记录和卡片不上传。不同设备、浏览器、网址或主屏幕安装环境可能各有一份。清除网站数据、使用隐私浏览或卸载可能丢失记录。</p>
  <div class="rowactions">${btn(ic('save',17)+' 导出备份','export','primary')}${btn(ic('up',17)+' 导入备份','import','soft')}</div>
  <p class="tiny">建议先导出，再在另一设备或主屏幕版导入。导入前会预览内容，可合并历史与词卡，保留当前设备的设置。备份为本地 JSON 文件。</p>
+ ${catalogSettings()}
  <h3>手机主屏幕与离线</h3>
  <p id="offline-state">${isFile?'当前为本地单文件版。题库和词卡已内嵌，文件移动或重命名后存储可能变化，建议定期导出。':cached?'应用和题库已缓存。外部参考资料及部分设备的语音功能仍需要联网。':'本页打开后即可使用预置内容。首次联网加载后，支持的 HTTPS 浏览器会缓存应用。可在这里再次查看缓存状态。'}</p>
  <p>iPhone 用 Safari 打开，点分享 → 添加到主屏幕。安卓用 Chrome 菜单 → 添加到主屏幕或安装应用。建议固定从同一入口使用。</p>
  ${s.run?`<h3>练习中</h3>${[s.run,...s.paused].map(r=>`<div class="split setting-run"><span>${resumeInfo(r)}</span>${btn('结束','stopPrompt','textlink',r.id)}</div>`).join('')}`:''}
- <h3>关于</h3><p>NCLEX 练习簿 · 2026.12.15 点词版。学习辅助仅用内置释义和解析，无需 API 密钥。发音由设备语音功能提供，无法发音时请检查英文语音包。</p>${btn('查看考纲、计分与许可 '+ic('go',15),'sources','textlink')}
+ <h3>关于</h3><p>NCLEX 练习簿 · 2026.12.15 学习计划版。学习辅助仅用内置释义和解析，无需 API 密钥。发音由设备语音功能提供，无法发音时请检查英文语音包。</p>${btn('查看考纲、计分与许可 '+ic('go',15),'sources','textlink')}
  </div>`,'settings');
 }
 function backup(){
@@ -998,6 +1399,12 @@ function cleanBackup(raw){
  const eFields=a=>{
   check(allowed(a.reads,[0,1,2])&&enumFlags(a.flags)&&arr(a.glosses));
   const result={reads:a.reads,flags:a.flags,glosses:a.glosses.map(w=>str(w,160))};
+  if(a.trial){
+   const t=a.trial,q=Q[a.q||a.ids?.[a.pos]];
+   check(q&&allowed(t.picks,q.ops.map((_,i)=>i))&&new Set(t.picks).size===t.picks.length);
+   check(t.field===null?t.picks.length>0:q.calc&&typeof t.field==='string'&&t.field.length<24&&normalizeAnswer(t.field));
+   result.trial={picks:t.picks,field:t.field};
+  }
   if(a.wordNotes!==undefined){
    check(arr(a.wordNotes)&&a.wordNotes.every(x=>arr(x)&&x.length===2&&enumFlags([x[0]])&&typeof x[1]==='string'&&x[1].length<=160));
    result.wordNotes=a.wordNotes;
@@ -1091,7 +1498,7 @@ function render(preserve=false){
  const record=view==='history'?attemptById(reviewAttempt):s.run;
  Q=forQuiz&&record&&record.edition!==edition?archived:latest;
  document.documentElement.style.setProperty('--eng-scale',String(s.textScale));
- const page={home,bank,en:enPage,errors:errs,create:newCardPage,quiz:()=>quiz(false),history:()=>quiz(true),summary:resultPage,words:testPage}[view]||home;
+ const page={home,study:studyPage,bank,en:enPage,errors:errs,create:newCardPage,quiz:()=>quiz(false),history:()=>quiz(true),summary:resultPage,words:testPage}[view]||home;
  document.body.classList.toggle('answering',forQuiz);
  const notices=`<div id="storage-note" class="alert" ${stored?'hidden':''}>当前只能暂存本次记录，请先导出备份。${btn('导出','export','textlink')}</div><div id="updated-note" class="alert" ${dataChanged?'':'hidden'}>其他窗口保存了进度。${btn('载入最新记录','reload','textlink')}</div>`;
  shell.innerHTML=notices+(forQuiz?page():head()+page()+nav(true));
@@ -1109,12 +1516,37 @@ function tap(action,v,b,event){
  case 'go':if(v==='errors'){s.resultTab='todo';errorFilter=''}go(v);break;
  case 'close':closeSheet();editCard=null;cardSource=null;break;
  case 'sources':sources();break;
+ case 'oba':obaPanel(v||'list');break;
+ case 'copyOba':copyText('#oba-text','英文已复制');break;
  case 'settings':settings();break;
  case 'textScale':s.textScale=Number(v);save();render(true);settings();break;
  case 'export':backup();break;
  case 'import':file.click();break;
  case 'merge':mergeBackup();break;
  case 'bankTab':s.bankTab=v;save();render(true);break;
+ case 'catalog':showCatalog();break;
+ case 'loadCatalog':catalogFile.click();break;
+ case 'saveCatalog':if(stagedCatalog&&sheetState==='catalogConfirm')commitCatalog(stagedCatalog);break;
+ case 'dropCatalogPrompt':openSheet('移除本机索引？',`<p>只清除这个浏览器里的资料页码索引。原文件、进度和词卡不受影响。</p><div class="rowactions">${btn('取消','settings','soft')}${btn('移除索引','dropCatalog','primary warnbtn')}</div>`,'catalogRemove');break;
+ case 'dropCatalog':if(sheetState==='catalogRemove')commitCatalog(null);break;
+ case 'searchCatalog':searchLocal(v);break;
+ case 'moreCatalog':catalogMax+=12;searchLocal();break;
+ case 'study':chooseLesson(v);break;
+ case 'lessonList':openLessons();break;
+ case 'lessonPick':closeSheet();chooseLesson(v);break;
+ case 'lessonStart':lessonSession(+v);break;
+ case 'lessonReport':reportWindow(+v);break;
+ case 'lessonLines':lineDeck=collectLines(courseState()[+v].answered);linePos=0;openLineReview();break;
+ case 'copyStudy':copyText('#report-text','小结已复制');break;
+ case 'lessonTerm':{const [i,pos,show]=v.split(':').map(Number);studyReading(i,pos,!!show);break}
+ case 'lessonRetry':{const row=courseState()[+v];if(row?.misses.length)startRun(row.misses,'第 '+(+v+1)+' 课错题','review');else toast('这课没有待复习题');break}
+ case 'unseenMix':{
+  const unseen=qs.filter(q=>!q.time&&!last[q.id]),clinical=unseen.filter(q=>!q.calc);
+  const pool=clinical.length?clinical:unseen;
+  if(pool.length)startRun(shuffled(pool.map(q=>q.id)).slice(0,6),'继续未做题','mix');
+  else if(due.length)startRun(due.slice(0,6),'错题复习','review');
+  else startMix('AS',6);
+  break}
  case 'quick':startMix('AS',5,true);break;
  case 'mix':mixOptions();break;
  case 'lookup':lookUp(v||undefined);break;
@@ -1128,7 +1560,7 @@ function tap(action,v,b,event){
  case 'stopPrompt':openSheet('结束这轮练习？',`<p>本轮未提交的选项将被清除，已提交的题目和错因仍会保留。</p><div class="rowactions">${btn('保留','settings','soft')}${btn('结束本轮','stopRun','primary',v)}</div>`);break;
  case 'stopRun':clearRun(v);go('bank');break;
  case 'resume':resume(Number(v)||0);break;
- case 'exit':if(r?.ids.length===r?.results.length&&r)clearRun(r.id);if(r?.kind==='review'){s.resultTab='todo';go('errors')}else go('home');break;
+ case 'exit':if(r?.ids.length===r?.results.length&&r)clearRun(r.id);if(r?.kind==='lesson')chooseLesson(lessonOfRun(r));else if(r?.kind==='review'){s.resultTab='todo';go('errors')}else go('home');break;
  case 'pick':{
   if(!r||currentAttempt())return;
   const q=currentQ(),n=+v,p=r.picks,yes=p.includes(n);
@@ -1221,6 +1653,7 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target;
+ if(el.name==='obaCheck'&&sheetState==='oba')return setObaCheck(el);
  switch(el.id){
  case 'category':s.cat=el.value;limitWords=24;save();render(true);break;
  case 'err-filter':errorFilter=el.value;render(true);break;
@@ -1230,6 +1663,7 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('input',e=>{
  const el=e.target;
+ if(el.id==='catalog-query'){searchLocal(el.value);return}
  if(el.id==='findword'){search=el.value;limitWords=24;$('#word-list').innerHTML=wordList();const b=$('.wordsTop [data-do=test]');if(b)b.disabled=!orderedCards().length}
  if(el.id==='answer-field'&&s.run&&!currentAttempt()){
   s.run.field=el.value;s.run.at=Date.now();save();const readyNow=ready(currentQ(),s.run);$('[data-do=grade]').disabled=!readyNow;
@@ -1282,11 +1716,20 @@ window.addEventListener('popstate',e=>{
  if(page==='summary'&&s.summary?.id!==dest.summary)page='home';
  go(page,false);window.scrollTo(0,0);
 });
-view=['home','bank','en','errors','create','words','quiz','summary'].includes(s.lastPage)?s.lastPage:'home';
+view=['home','study','bank','en','errors','create','words','quiz','summary'].includes(s.lastPage)?s.lastPage:'home';
+const lessonLink=new URLSearchParams(location.search).get('study');
+if(lessons.length&&lessonLink&&(lessonLink==='today'||/^(?:[1-9]|1\d|2[0-8])$/.test(lessonLink))){
+ chosenLesson=lessonLink==='today'?nextLesson():Number(lessonLink)-1;
+ view='study';s.lastPage='study';s.lessonView=chosenLesson;save();
+ try{const url=new URL(location.href);url.searchParams.delete('study');history.replaceState(null,'',url)}catch{}
+}
+if(view==='study'&&!lessons.length)view='home';
+if(view==='study'&&chosenLesson<0&&lessons[s.lessonView])chosenLesson=s.lessonView;
 if((view==='quiz'&&!s.run)||(view==='summary'&&!s.summary))view='home';
 if(view==='words'&&!s.cardRun)view='en';
 if(!isFile){
  try{history.replaceState({book:true,page:view,round:s.run?.id,summary:s.summary?.id},'')}catch{}
 }
 render();
+showObaLink();window.addEventListener('hashchange',showObaLink);
 })();
