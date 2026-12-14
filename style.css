@@ -800,3 +800,27 @@ main.study-page{max-width:690px;padding-top:14px}
 .oba-panel .tabs button{padding-inline:4px}
 #oba-text{min-height:220px;font-size:16px;line-height:1.52}
 @media(max-width:365px){.study-catalog .textlink{font-size:13px}.oba-panel .tabs button{font-size:13px}}
+/* Stage review */
+.phase-review{padding:10px 18px;margin-top:16px}
+.phase-review summary,.phase-review summary>span,.phase-review summary>small{display:flex;align-items:center;gap:7px}
+.phase-review summary{justify-content:space-between;min-height:44px;color:var(--green);font-size:16px;font-weight:600}
+.phase-review summary>small{font-variant-numeric:tabular-nums}
+.phase-review[open]{padding-bottom:18px}
+.phase-review[open] summary>small svg{transform:rotate(180deg)}
+.phase-review table{width:100%;border-collapse:collapse;margin-top:14px;line-height:1.35;font-variant-numeric:tabular-nums;font-size:14px}
+.phase-review th,.phase-review td{text-align:center;padding:10px 1px;border-bottom:1px solid var(--line)}
+.phase-review th{font-weight:560;color:var(--dark)}
+.phase-review thead{background:var(--mint2);font-size:13px}
+.phase-review .soft{margin-top:12px}
+.phase-review .fine{margin-top:9px}
+.reason-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px;margin-top:4px;font-variant-numeric:tabular-nums}
+.reason-counts>span{white-space:nowrap}
+@media(max-width:310px){.reason-counts{grid-template-columns:1fr}}
+.notelines small{display:block}
+@media(max-width:365px){
+ .phase-review{padding-inline:12px}
+ .phase-review table{font-size:13px}
+ .phase-review thead{font-size:12px}
+ .phase-review summary{font-size:15px}
+ .phase-review summary>small{font-size:12px}
+}

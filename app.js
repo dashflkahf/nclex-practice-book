@@ -205,12 +205,12 @@ function lessonReport(row){
  '自标原因　'+tags.map((t,j)=>t+' '+counts[j]).join('，')+'。',
  '本课首轮错题　'+(aa.filter(a=>!a.ok).map(a=>a.q).join('、')||'无')+'。目前仍需复习　'+(misses.join('、')||'无')+'。'
  ];
- if(flagged.length)parts.push('标记或制卡的位置　'+flagged.join('，')+'。');
+ if(flagged.length)parts.push('查词、标记或制卡的位置　'+flagged.join('，')+'。');
  return parts.join('\n');
 }
 function reportWindow(i){
  const row=courseState()[i];if(!row?.answered.length)return;
- openSheet('学习小结',`<label class="field">本课统计、题号与标记位置<textarea id="report-text" readonly rows="9">${enc(lessonReport(row))}</textarea></label>
+ openSheet('学习小结',`<label class="field">本课统计、题号与读题位置<textarea id="report-text" readonly rows="9">${enc(lessonReport(row))}</textarea></label>
  <p class="fine">复制后可发给学习伙伴或老师。不会自动发送，不包含你写的词卡和笔记。</p>
  <div class="rowactions">${btn('关闭','close','soft')}${btn('复制小结','copyStudy','primary')}</div>`,'report');
 }
@@ -249,7 +249,7 @@ function lessonFeedback(row,short=false){
  <div class="split"><h2>${complete?'本课复盘':'已做部分'}</h2>${btn(ic('chat',16)+' 复制小结','lessonReport','textlink',i)}</div>
  <div class="lesson-stats"><div><b>${grade}/${answered.length}</b>课内首答正确</div><div><b>${plain}</b>未求助答对</div><div><b>${changes.length?changed.length+'/'+changes.length:'—'}</b>求助后改对</div></div>
  <p class="fine">“求助后改对”只比较先试选再求助的题。查词前没选答案的不计入这项。重复练习不改写课内首答。</p>
- <p class="fine">${marked.length?'自标原因　'+tagged.map(([tag,n])=>tag+' '+n).join('　'):'答完可在解析里标记自己卡在词、句子、判断还是计算。'}</p>
+ <p class="fine">${marked.length?'自标原因<span class="reason-counts">'+tagged.map(([tag,n])=>'<span>'+tag+' '+n+'</span>').join('')+'</span>':'答完可在解析里标记自己卡在词、句子、判断还是计算。'}</p>
  ${complete?`<div class="lesson-check"><b>用自己的话说一遍</b><p>${enc(l.reflect)}</p></div>`:''}
  ${lines.length?btn(ic('bookmark',17)+' 复习本课原句 · '+lines.length+' 句','lessonLines','soft full',i):''}
  ${complete?catalogCard(i):''}
@@ -257,6 +257,42 @@ function lessonFeedback(row,short=false){
  ${short?'':`<details class="study-history"><summary>回看作答和解析 ${ic('down',16)}</summary>${answered.map(a=>historyRow(a,true)).join('')}</details>`}
  </section>`;
 }
+// Answers are counted once per permanent question ID within the plan.
+// A replay never changes the first attempt. Self-reported reasons can overlap.
+function phaseProgress(rows){
+ if(!rows.some(row=>row.answered.length))return '';
+ const stats=unitNames.map((name,n)=>{
+  const entries=rows.slice(n*7,n*7+7).flatMap(row=>row.answered);
+  const fresh=entries.filter(a=>first[a.q]?.id===a.id);
+  const unassisted=fresh.filter(a=>!a.reads.length);
+  const initial=fresh.filter(a=>a.trial);
+  const recovered=initial.filter(a=>!trialRight(a.trial,latest[a.q])&&a.ok);
+  const ratio=(score,total)=>total?score+'/'+total:'—';
+  return {name,entries,fresh,plain:ratio(unassisted.filter(a=>a.ok).length,unassisted.length),changed:ratio(recovered.length,initial.length)};
+ });
+ const all=stats.flatMap(x=>x.entries);
+ const fresh=stats.flatMap(x=>x.fresh);
+ const tagged=tags.map((text,i)=>({text,i,n:all.filter(a=>a.tags.includes(i)).length}));
+ const topics=tagged.filter(x=>x.n).sort((a,b)=>b.n-a.n);
+ const max=topics[0]?.n;
+ const focus=topics.filter(x=>x.n===max);
+ const lines=collectLines(all);
+ const review=all.filter(a=>due.includes(a.q)).map(a=>a.q);
+ const doNext=['从查过的词里选两个，遮住释义，在原句中说出意思。','先只读英文设问，圈出动词、否定词和时间，再对照拆句。','挑一道错题，说出支持目标选项的线索，再逐个排除其他选项。','写出所求单位、已知量和频次。算完代回原式，按题设取舍。'];
+ const tip=focus.length===1?doNext[focus[0].i]:focus.length?'几类标记次数相近。选一道犹豫过的题，先说清设问，再解释排除其他选项的线索。':lines.length?'先用英语原句复盘。下次提交后可标注最影响判断的原因。':'在解析中标记卡住的地方，也可以标记猜对的题。';
+ return `<details class="phase-review panel">
+ <summary><span>${ic('history',18)} 四阶段复盘</span><small>${all.length} / 168 题 ${ic('down',15)}</small></summary>
+ <p class="fine">计划里已做 ${all.length} 道题，其中 ${fresh.length} 道为首次作答。下表只统计这些新题，重复练习不改变结果。</p>
+ <table><thead><tr><th scope="col">课次</th><th scope="col">新题</th><th scope="col">未求助答对</th><th scope="col">求助后改对</th></tr></thead>
+ <tbody>${stats.map((r,n)=>`<tr><th scope="row" title="${r.name}">${7*n+1}–${7*n+7}</th><td>${r.fresh.length}</td><td>${r.plain}</td><td>${r.changed}</td></tr>`).join('')}</tbody></table>
+ <p class="fine">分母分别为未用读题辅助的新题数、先试选再求助的新题数。横线表示暂无记录。题目难度不同，不能据此预测通过率。</p>
+ <div class="lesson-check"><b>下次复盘可以这样做</b><p>${tip}</p></div>
+ <p class="fine">各课首次作答的自选标记，可多选<span class="reason-counts">${tagged.map(x=>'<span>'+x.text+' '+x.n+'</span>').join('')}</span></p>
+ ${lines.length?btn(ic('bookmark',17)+' 复习各课原句 · '+lines.length+' 句','allLines','soft full'):''}
+ ${review.length?btn('重做计划待复习题 · '+review.length+' 题','retryList','soft full',review.join(',')):''}
+ </details>`;
+}
+
 function studyPage(){
  const rows=courseState(), index=lessons[chosenLesson]?chosenLesson:nextLesson(rows);
  chosenLesson=index;
@@ -285,17 +321,28 @@ function studyPage(){
  ${dueBefore.length?btn('复习以前的 '+dueBefore.length+' 道错题','retryList','textlink full',dueBefore.join(',')):''}
  </section>
  ${lessonFeedback(row)}
+ ${phaseProgress(rows)}
  <div class="study-catalog">${!complete||!catalog?catalogEntry():''}${btn(ic('list',16)+' 澳洲 OBA 清单','oba','textlink','list')}</div>
  <details class="plan-rules"><summary>这套计划怎么用？ ${ic('down',16)}</summary>
  <p>澳洲 OBA 的 RN 笔试采用 NCLEX-RN。申请进度与学习进度分开，查看「澳洲 OBA 清单」可核对材料。</p>
+ <p>作答前点查的英文会留在「复习本课原句」里。只有手动制卡才会加入收藏。每个阶段用 7 课，随时可以点「四阶段复盘」查看新题记录。</p>
  <p>按课次推进，一天一课或拆成两段。时间是建议，页面不会到点交卷。第 1、7、21、28 课包含跨主题练习，第 14、23 课各有一组连续病例。</p>
  <p>从原题库选取 156 道临床题和 12 道计算题，共 168 个不同编号。计划与题库共用历史和错题进度。课程只统计通过「开始本课」提交的题目，课内首答和首页首次作答可能不同。课程练习不会预测考试结果。</p>
  <p>先完整试选，再点词或打开读题辅助，提交后可以对比前后选择。改对可能也来自再思考，请结合自己的标记判断原因。复制小结后可自行粘贴到聊天里。</p>
  </details>
  ${footer()}</main>`;
 }
-function logReading(target,tab){
- if(!target||target.q||target.reads.includes(tab))return;
+function logReading(target,tab,lookup=null){
+ if(!target||target.q)return;
+ let changed=false;
+ if(lookup){
+  const [f,en]=lookup;
+  target.lookups??=[];
+  if(!target.lookups.some(([line,word])=>line===f&&word===en)){
+   target.lookups.push([f,en]);changed=true;
+  }
+ }
+ if(target.reads.includes(tab)){if(changed)save();return}
  const q=currentQ();
  if(!target.reads.length&&target.kind==='lesson'&&q&&ready(q,target)){
   target.trial={picks:calcField(target,q)?[]:[...target.picks].sort(),field:calcField(target,q)?normalizeAnswer(target.field):null};
@@ -442,7 +489,7 @@ function grade(){
  const v=typed?normalizeAnswer(r.field):null;
  const picks=typed?q.ops.map((o,i)=>Number(o[0].split(' ')[0])===Number(v)?i:-1).filter(i=>i>=0):[...r.picks].sort();
  const ok=typed?Number(v)===Number(q.calc.good):picks.length===answer.length&&picks.every(p=>answer.includes(p));
- const a={...(r.trial?{trial:r.trial}:{}),edition:r.edition||1,id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],wordNotes:[...(r.wordNotes||[])],tags:[]};
+ const a={...(r.trial?{trial:r.trial}:{}),edition:r.edition||1,id:makeID(),q:q.id,date:Date.now(),run:r.id,mode:r.kind,picks,field:v,ok,reads:[...r.reads],flags:[...r.flags],glosses:[...r.glosses],wordNotes:[...(r.wordNotes||[])],...(r.lookups?.length?{lookups:r.lookups.slice()}:{}),tags:[]};
  r.at=a.date;r.results.push(a.id);s.history.push(a);measure();save();
  render(true);
  const target=$('#verdict');
@@ -451,7 +498,7 @@ function grade(){
 function next(){
  const r=s.run;if(!r||!currentAttempt())return;
  if(r.pos+1>=r.ids.length){s.summary=r;clearRun(r.id);go('summary');return}
- r.pos++;r.at=Date.now();r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];r.wordNotes=[];delete r.trial;save();render();
+ r.pos++;r.at=Date.now();r.picks=[];r.field='';r.mode=s.fieldMode;r.reads=[];r.flags=[];r.glosses=[];r.wordNotes=[];delete r.lookups;delete r.trial;save();render();
 }
 function reviewHistory(aid){
  const a=attemptById(aid);if(!a)return;
@@ -481,19 +528,21 @@ function addNote(target,en,flag){
  if(!target.wordNotes.some(x=>x[0]===flag&&norm(x[1])===norm(en)))target.wordNotes.push([flag,en]);
 }
 const notedLines=attempt=>[...new Set((attempt?.wordNotes||[]).map(x=>x[0]))];
+const lookupLines=a=>[...new Set((a?.lookups||[]).map(x=>x[0]))];
 function lineLabel(qid,i,mainId){
  const q=Q[qid];return (qid!==mainId&&q?.time?q.time+' ':'')+partName(q,i);
 }
 function recordedLines(q,a){
- const lines=[...new Set([...a.flags,...notedLines(a)])];
+ const lines=[...new Set([...a.flags,...notedLines(a),...lookupLines(a)])];
  if(!lines.length)return '';
  return `<div class="notelines">${lines.map(flag=>{
   const [id,i]=flag.split(':'),item=parts(Q[id])[+i];
   if(!item)return '';
   const saved=(a.wordNotes||[]).filter(n=>n[0]===flag).map(n=>n[1]);
   const marked=a.flags.includes(flag);
-  const label=marked?(a.wordNotes?'标记没读懂':'已标记'):'生词所在句';
-  return `<div class="${marked?'sentence-mark':'word-mark'}"><b>${ic(marked?'bookmark':'star',13,true)} ${enc(lineLabel(id,i,q.id))} · ${label}</b><p lang="en">${highlight(item[0],saved[0]||'')}</p><p>${enc(item[1])}</p>${saved.length>1?`<small>收藏了 ${saved.map(enc).join(' · ')}</small>`:''}</div>`
+  const checked=(a.lookups||[]).filter(x=>x[0]===flag).map(x=>x[1]);
+  const label=marked?(a.wordNotes?'标记没读懂':'已标记'):saved.length?'生词所在句':'答前查过词';
+  return `<div class="${marked?'sentence-mark':'word-mark'}"><b>${ic(marked?'bookmark':'star',13,true)} ${enc(lineLabel(id,i,q.id))} · ${label}</b><p lang="en">${highlight(item[0],saved[0]||checked[0]||'')}</p><p>${enc(item[1])}</p>${checked.length?`<small>查过　${checked.map(enc).join(' · ')}</small>`:''}${saved.length>1?`<small>收藏了 ${saved.map(enc).join(' · ')}</small>`:''}</div>`
  }).join('')}</div>`;
 }
 function renderFlags(q,attempt){
@@ -754,7 +803,7 @@ function termList(q,prior=false){
  const mem=termCache.get(q)||[];mem[+prior]=arr;termCache.set(q,mem);
  return arr;
 }
-// Direct reading on the page. The source stays in memory, outside the saved record.
+// Store pre-submit lookups as locations and terms. Full sentences remain in the bank.
 const tapDict=new Map(lookupDictionary);
 for(const [e,z] of data.tap||[])tapDict.set(norm(e),z);
 const wordPattern=/\d+-(?:(?:year|month|week)-old|kg|lead)|[a-z][a-zé0-9₂₃⁻³]*(?:[-'’/][a-zé0-9₂₃⁻³]+)*/gi;
@@ -851,7 +900,7 @@ function defineAt(v,b,wordIndex){
  const active=crop(phrase);
  peek={source:id,line,ex:ex.slice(from,to).trimEnd(),phrase:active,word:crop(unit),active,anchor:b};
  const t=helpFocus();
- logReading(t,1);
+ logReading(t,1,[id+':'+line,phrase.en]);
  showDefinition();
 }
 function showDefinition(){
@@ -1070,40 +1119,42 @@ function historyRow(a,fromSummary=false){
  const q=Q[a.q];if(!q)return '';
  const why=a.tags.map(i=>tags[i]).join(' · ')||(a.reads.length?'用过读题辅助':a.flags.length?'标记过原句':'');
  const lexicon=a.edition===edition?latest:archived;
- const where=[...new Set([...a.flags,...notedLines(a)].map(k=>{const [id,i]=k.split(':');return (id!==a.q?lexicon[id].time+' ':'')+partName(lexicon[id],i)}))];
+ const where=[...new Set([...a.flags,...notedLines(a),...lookupLines(a)].map(k=>{const [id,i]=k.split(':');return (id!==a.q?lexicon[id].time+' ':'')+partName(lexicon[id],i)}))];
  const detail=a.glosses.length||where.length?`<span class="hist-gloss">${enc(where.slice(0,2).join('、'))}${a.glosses.length&&where.length?' · ':''}${enc(a.glosses.slice(0,2).join(' / '))}${where.length>2||a.glosses.length>2?' …':''}</span>`:'';
  return `<div class="historyrow">${btn(`<span class="hist-id ${a.ok?'success':'retry'}">${ic(a.ok?'check':'errors',17)}</span><span class="histcontent"><b>${enc(q.title)} <small>${q.id}</small></b><small>${enc(why||C[q.section].name)} · ${fmtDate(a.date)}</small>${detail}</span>${ic('go',16)}`,'history','histbtn',a.id)}${!fromSummary&&s.resultTab==='todo'?btn('重练','one','soft tinybtn',q.id):''}</div>`
 }
 function collectLines(attempts){
- const kept=new Map();
+ const kept=new Map(), rank={'标记原句':1,'生词原句':2,'点词原句':3,'看过设问':4};
  for(const a of attempts){
   const dict=a.edition===edition?latest:archived;
-  const targets=[...new Set([...a.flags,...notedLines(a)])];
+  const targets=[...new Set([...a.flags,...notedLines(a),...lookupLines(a)])];
   if(!targets.length&&a.reads.includes(0))targets.push(a.q+':'+dict[a.q].sentences.length);
   for(const f of targets){
    const [id,k]=f.split(':'),q=dict[id],pair=parts(q)[+k];if(!pair)continue;
    const key=id+'|'+pair[0];
-   let kind=a.flags.includes(f)?'标记原句':notedLines(a).includes(f)?'生词原句':'看过设问';
+   let kind=a.flags.includes(f)?'标记原句':notedLines(a).includes(f)?'生词原句':lookupLines(a).includes(f)?'点词原句':'看过设问';
    const words=(a.wordNotes||[]).filter(x=>x[0]===f).map(x=>x[1]);
+   const checked=(a.lookups||[]).filter(x=>x[0]===f).map(x=>x[1]);
    const item=kept.get(key);
    if(item){
     item.words=[...new Set([...item.words,...words])];
-    if(kind==='标记原句'||item.kind==='看过设问')item.kind=kind;
-   }else kept.set(key,{label:id+' · '+partName(q,k),kind,words,en:pair[0],zh:pair[1],ask:+k===q.sentences.length?ask[q.ask]:null,aid:a.id});
+    item.checked=[...new Set([...item.checked,...checked])];
+    if(rank[kind]<rank[item.kind]){item.kind=kind;item.aid=a.id}
+   }else kept.set(key,{label:id+' · '+partName(q,k),kind,words,checked,en:pair[0],zh:pair[1],ask:+k===q.sentences.length?ask[q.ask]:null,aid:a.id});
   }
  }
- const rank={'标记原句':1,'生词原句':2,'看过设问':3};
+
  return [...kept.values()].sort((a,b)=>rank[a.kind]-rank[b.kind]);
 }
 let lineDeck=[],linePos=0;
 function openLineReview(){
  const item=lineDeck[linePos];if(!item)return;
- const {label,kind,en,zh,words,ask:prompt,aid}=item;
- const focus=highlight(en,words[0]||'');
+ const {label,kind,en,zh,words,checked,ask:prompt,aid}=item;
+ const focus=highlight(en,words[0]||checked[0]||'');
  const breakdown=prompt?`<div class="phrases">${prompt.seg.map(([e,z],i)=>`<div class="seg"><i>${i+1}</i><div><b lang="en">${enc(e)}</b><p>${enc(z)}</p></div></div>`).join('')}</div><div class="readtip">${enc(prompt.tip)}</div>`:'';
  openSheet('原句复盘',`<div class="split"><span class="pill">${enc(kind)}</span><small>${linePos+1} / ${lineDeck.length}</small></div>
  <div class="sentence-card"><small>${enc(label)}</small><p class="eng" lang="en">${focus}</p>
- <details><summary>${ic('eye',16)} 看中文${prompt?'和拆句':''} ${ic('down',15)}</summary><p class="zhline">${enc(zh)}</p>${words.length?`<p class="fine">收藏过　${words.map(enc).join(' · ')}</p>`:''}${breakdown}</details>
+ <details><summary>${ic('eye',16)} 看中文${prompt?'和拆句':''} ${ic('down',15)}</summary><p class="zhline">${enc(zh)}</p>${checked.length?`<p class="fine">查过　${checked.map(enc).join(' · ')}</p>`:''}${words.length?`<p class="fine">收藏过　${words.map(enc).join(' · ')}</p>`:''}${breakdown}</details>
  </div>
  <div class="rowactions">${btn('上一句','stepLine','soft',-1,linePos?'':'disabled')}${linePos+1<lineDeck.length?btn('下一句 '+ic('arrow',16),'stepLine','primary',1):btn('完成复盘','close','primary')}</div>
  ${btn('回看这次作答和解析 '+ic('go',15),'history','textlink full view-history',aid)}`,'line-review');
@@ -1126,7 +1177,7 @@ function errs(){
  ${tabs([['todo','待复习'],['past','错题历史'],['lang','读题记录'],['all','全部作答']],key,'errorsTab','tabs tab4')}
  <div class="split compact"><select aria-label="按错因筛选" id="err-filter"><option value="">全部标记</option>${tags.map((t,i)=>`<option value="${i}" ${String(i)===errorFilter?'selected':''}>${t}</option>`).join('')}</select>${ids.length?btn('按列表练 '+ids.length+' 题 '+ic('arrow',15),'retryList','textlink',ids.join(',')):''}</div>
  ${key==='lang'&&lineDeck.length?btn(ic('bookmark',20)+'<span><b>原句复盘 · '+lineDeck.length+' 句</b><small>先读英文，再展开中文。标记的句子优先。</small></span>'+ic('go',17),'lineReview','mixbtn full sentence-start'):''}
- ${list.length?`<div class="panel rows">${list.map(a=>historyRow(a)).join('')}</div>`:empty(key==='lang'?'en':'check',errorFilter!==''?'暂无这类标记':key==='todo'?'没有待复习的题目':key==='lang'?'还没有读题记录':'暂无记录',key==='lang'?'看过的拆句、收藏的词和标记的原句会出现在这里。':'提交练习后会自动记录结果。',btn('打开题库','go','soft','bank'))}
+ ${list.length?`<div class="panel rows">${list.map(a=>historyRow(a)).join('')}</div>`:empty(key==='lang'?'en':'check',errorFilter!==''?'暂无这类标记':key==='todo'?'没有待复习的题目':key==='lang'?'还没有读题记录':'暂无记录',key==='lang'?'查过词的原句、看过的拆句和收藏会出现在这里。':'提交练习后会自动记录结果。',btn('打开题库','go','soft','bank'))}
  ${footer()}</main>`;
 }
 // Optional local checklist. Nothing here is an official status or an application.
@@ -1233,9 +1284,10 @@ function sources(){
  ${btn(ic('list',18)+' Portfolio 清单与报名期限','oba','soft full','list')}
  ${link('NMBA · RN 考试信息与手册',obaSources.rn)}
  ${link('NCSBN · 自适应考试与判定规则',obaSources.cat)}
+ ${link('NCLEX · Ahpra 考生专用流程图（2026 PDF）','https://www.nclex.com/files/2026_nclex_info_flyer_aphra.pdf')}
  <h3>原创题库与计分</h3><p>本站为独立中文学习工具，未获 NCSBN 背书。所有情境、设问组合、选项、解析和例句均为学习用途原创编写，非官方真题。逐题参考链接在提交后显示，避免提前提示判断方向。</p>
  <p>共 188 道临床题（152 道单选、36 道多选）。12 种计算类型各 8 组模拟数据，共 96 道换数练习，合计 284 个独立题号。训练计分每题 1 分，多选须全选对且不误选。数值题按题设精度比较数值。本练习不模拟官方部分计分、自适应考试或预测通过率。</p>
- <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。首次五题为读题入门组合。连续病例按时间顺序逐问展开，复习时只显示截至该步的资料。</p>
+ <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。「快速练 5 题」首次为入门组合。连续病例按时间顺序逐问展开，复习时只显示截至该步的资料。</p>
  <h3>医学英语与许可</h3>
  <p>系统分类与术语选取参考 Open Resources for Nursing（Open RN）《Medical Terminology》第 2 版。教材公开镜像标注 CC BY 4.0，个别素材依原书标注。此处重新组织词目，中文释义和临床例句另行编写，未复制原书插图或练习。NCLEX 读题短语为本站补充。</p>
  ${link('Medicine LibreTexts · Open RN 第 2 版在线全文',libUrl)}
@@ -1366,7 +1418,7 @@ function settings(){
  <h3>英文阅读字号</h3>
  ${tabs([['1','标准'],['1.12','大字'],['1.25','特大']],String(s.textScale),'textScale')}
  <p class="eng setting-example" lang="en">Which finding requires immediate follow-up?</p>
- <h3>点词查义</h3><p>在题目上点英文看本句词义，点字母或右侧圆圈、方框作答。点「一键制卡」保存词义、题号和原句。可在题干上方关闭查词，恢复整行选答案。</p><p>电脑上用 Tab 进入原句，按左右键移到相邻词，回车查词。在查词窗口按 C 制卡，Esc 关闭。回到答题页后 A 至 E 仍用于选答案。</p>
+ <h3>点词查义</h3><p>在题目上点英文看本句词义，点字母或右侧圆圈、方框作答。提交前点过的词和原句会出现在「读题记录」，点「一键制卡」才会加入词本。可在题干上方关闭查词，恢复整行选答案。</p><p>电脑上用 Tab 进入原句，按左右键移到相邻词，回车查词。在查词窗口按 C 制卡，Esc 关闭。回到答题页后 A 至 E 仍用于选答案。</p>
  <h3>学习记录</h3><p class="storeline">${ic('lock',17)} ${enc(statusText())}</p>
  <p>已完成 ${done} 道独立题，共 ${s.history.length} 次作答、${s.cards.length} 张自制卡。无登录、无云同步，答题记录和卡片不上传。不同设备、浏览器、网址或主屏幕安装环境可能各有一份。清除网站数据、使用隐私浏览或卸载可能丢失记录。</p>
  <div class="rowactions">${btn(ic('save',17)+' 导出备份','export','primary')}${btn(ic('up',17)+' 导入备份','import','soft')}</div>
@@ -1404,6 +1456,15 @@ function cleanBackup(raw){
    check(q&&allowed(t.picks,q.ops.map((_,i)=>i))&&new Set(t.picks).size===t.picks.length);
    check(t.field===null?t.picks.length>0:q.calc&&typeof t.field==='string'&&t.field.length<24&&normalizeAnswer(t.field));
    result.trial={picks:t.picks,field:t.field};
+  }
+  if(a.lookups!==undefined){
+   const dict=a.edition===edition?latest:archived;
+   check(arr(a.lookups)&&a.lookups.every(x=>{
+    if(!arr(x)||x.length!==2||!enumFlags([x[0]])||typeof x[1]!=='string'||!x[1].length||x[1].length>180)return false;
+    const [qid,index]=x[0].split(':');
+    return parts(dict[qid])[+index]?.[0]?.includes(x[1]);
+   }));
+   result.lookups=a.lookups;
   }
   if(a.wordNotes!==undefined){
    check(arr(a.wordNotes)&&a.wordNotes.every(x=>arr(x)&&x.length===2&&enumFlags([x[0]])&&typeof x[1]==='string'&&x[1].length<=160));
@@ -1536,6 +1597,7 @@ function tap(action,v,b,event){
  case 'lessonPick':closeSheet();chooseLesson(v);break;
  case 'lessonStart':lessonSession(+v);break;
  case 'lessonReport':reportWindow(+v);break;
+ case 'allLines':lineDeck=collectLines(courseState().flatMap(r=>r.answered));linePos=0;openLineReview();break;
  case 'lessonLines':lineDeck=collectLines(courseState()[+v].answered);linePos=0;openLineReview();break;
  case 'copyStudy':copyText('#report-text','小结已复制');break;
  case 'lessonTerm':{const [i,pos,show]=v.split(':').map(Number);studyReading(i,pos,!!show);break}
@@ -1598,7 +1660,7 @@ function tap(action,v,b,event){
   $('.read-switch').focus({preventScroll:true});
   break}
  case 'define':defineAt(v,b,event?.target?.closest('[data-part]')?.dataset.part);break;
- case 'swapWord':if(peek?.word){peek.active=peek.active===peek.phrase?peek.word:peek.phrase;showDefinition();$('#sheet-title').setAttribute('tabindex','-1');$('#sheet-title').focus({preventScroll:true})}break;
+ case 'swapWord':if(peek?.word){peek.active=peek.active===peek.phrase?peek.word:peek.phrase;logReading(helpFocus(),1,[peek.source+':'+peek.line,peek.active.en]);showDefinition();$('#sheet-title').setAttribute('tabindex','-1');$('#sheet-title').focus({preventScroll:true})}break;
  case 'quickCard':quickCard();break;
  case 'editLookup':editLookup();break;
  case 'saveTerm':saveTerm(Number(v),b);break;
