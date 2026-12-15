@@ -1,7 +1,7 @@
 'use strict';
 const base=self.registration.scope;
 const prefix='nclex-zh-'+new URL(base).pathname+'@';
-const current=prefix+'0f2dd30f0f6dbb';
+const current=prefix+'edd1b03444b10d';
 const files=["app.js", "apple-touch-icon.png", "cover.svg", "icon-192.png", "icon-512.png", "icon-mask.png", "index.html", "logo.svg", "manifest.webmanifest", "style.css"].map(file=>new URL(file,base).href);
 const allow=new Set(files);
 self.addEventListener('install',event=>{

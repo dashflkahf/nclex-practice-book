@@ -322,9 +322,8 @@ function studyPage(){
  </section>
  ${lessonFeedback(row)}
  ${phaseProgress(rows)}
- <div class="study-catalog">${!complete||!catalog?catalogEntry():''}${btn(ic('list',16)+' 澳洲 OBA 清单','oba','textlink','list')}</div>
+ ${!complete||!catalog?'<div class="study-catalog">'+catalogEntry()+'</div>':''}
  <details class="plan-rules"><summary>这套计划怎么用？ ${ic('down',16)}</summary>
- <p>澳洲 OBA 的 RN 笔试采用 NCLEX-RN。申请进度与学习进度分开，查看「澳洲 OBA 清单」可核对材料。</p>
  <p>作答前点查的英文会留在「复习本课原句」里。只有手动制卡才会加入收藏。每个阶段用 7 课，随时可以点「四阶段复盘」查看新题记录。</p>
  <p>按课次推进，一天一课或拆成两段。时间是建议，页面不会到点交卷。第 1、7、21、28 课包含跨主题练习，第 14、23 课各有一组连续病例。</p>
  <p>从原题库选取 156 道临床题和 12 道计算题，共 168 个不同编号。计划与题库共用历史和错题进度。课程只统计通过「开始本课」提交的题目，课内首答和首页首次作答可能不同。课程练习不会预测考试结果。</p>
@@ -1180,99 +1179,6 @@ function errs(){
  ${list.length?`<div class="panel rows">${list.map(a=>historyRow(a)).join('')}</div>`:empty(key==='lang'?'en':'check',errorFilter!==''?'暂无这类标记':key==='todo'?'没有待复习的题目':key==='lang'?'还没有读题记录':'暂无记录',key==='lang'?'查过词的原句、看过的拆句和收藏会出现在这里。':'提交练习后会自动记录结果。',btn('打开题库','go','soft','bank'))}
  ${footer()}</main>`;
 }
-// Optional local checklist. Nothing here is an official status or an application.
-const obaSources={
- "port": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Self-check-and-Portfolio/Portfolio",
- "steps": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Self-check-and-Portfolio/Steps-after-Self-check",
- "login": "https://www.ahpra.gov.au/Login",
- "cert": "https://www.ahpra.gov.au/Registration/Applying-for-registration/Certifying-Documents",
- "tr": "https://www.ahpra.gov.au/Registration/Applying-for-registration/Translating-Documents",
- "rn": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Registered-nurses",
- "mcq": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Multiple-choice-question-exam",
- "osce": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Examination/Objective-structured-clinical-exam",
- "contact": "https://www.ahpra.gov.au/About-Ahpra/Contact-Us/Make-an-Enquiry",
- "reg": "https://www.nursingmidwiferyboard.gov.au/Accreditation/IQNM/Registration/Applying-for-registration",
- "eng": "https://www.nursingmidwiferyboard.gov.au/Registration-Standards/English-language-skills.aspx",
- "cat": "https://www.nclex.com/computerized-adaptive-testing.page",
- "audit": "https://www.nclex.com/test-plans.page",
- "prev": "https://www.nclex.com/prepare.page"
-};
-const obaKey='nclex.oba.checks.v1';
-const obaChecklist=[
- ['profile','确认评估路径和当前任务','核对 Self-check 结果、Orientation Part 1 完成状态和个人页面的截止日。'],
- ['identity','核对身份与姓名','按页面要求准备身份证明。核对护照拼写、联系方式与改名证明（如适用）。'],
- ['award','备齐相关学历证明','逐项比对 Self-check 中的院校、课程、学历名称及颁发的证书。'],
- ['transcript','取得完整成绩单','逐份核对姓名、学年、课程和页数。授予学位和完成课程的日期可能不同。'],
- ['extra','检查有条件的要求','仅在适用时准备额外证据。学历待评估者需原监管机构颁发的原始注册证书副本。如在建立 Portfolio 前 10 年内通过 NCLEX-RN，须上传通过证明。'],
- ['certified','查验认证副本','授权人员须当面核对原件。多页文件还需逐页简签、编号，首页按要求签署认证声明。'],
- ['translation','核对完整英文翻译','非英文文件须附完整译文，核对译者资质、原文认证副本和英文签署声明。'],
- ['review','提交前逐一检查','确认扫描件清晰、页码齐全、原文译文对应。在官方系统内提交后，另存确认信息。']
-];
-const obaMessage=`Dear IQNM team,
-
-Could you please confirm whether a deadline applies to submitting my RN Portfolio and where I can find it in my dashboard?
-
-The NMBA MCQ webpage refers to completing the exam within 180 days after the Portfolio is established. Page 6 of the RN MCQ Candidate Handbook dated 7 July 2026 refers to registering within 180 days of the dashboard moving to the MCQ stage.
-
-Which event starts the 180-day period in my case, and does it apply to registering with Pearson VUE or sitting the exam? How does this interact with the 90-day ATT validity period?
-
-Thank you for your help.`;
-function obaDone(){
- try{
-  const a=JSON.parse(localStorage.getItem(obaKey));
-  return new Set(obaChecklist.map(r=>r[0]).filter(k=>Array.isArray(a)&&a.includes(k)));
- }catch{return new Set()}
-}
-function setObaCheck(input){
- const keys=obaDone();
- if(input.checked)keys.add(input.value);else keys.delete(input.value);
- try{
-  if(keys.size)localStorage.setItem(obaKey,JSON.stringify([...keys]));
-  else localStorage.removeItem(obaKey);
-  const n=$('#oba-count',sheet);
-  if(n)n.textContent=keys.size+' / '+obaChecklist.length;
- }catch{input.checked=!input.checked;toast('勾选未保存，请检查本机存储权限')}
-}
-function obaPanel(tab='list'){
- const ref=(title,k)=>link(title,obaSources[k]), done=obaDone();
- const list=`<div class="split oba-status"><h3>Portfolio 自查</h3><small id="oba-count" aria-live="polite">${done.size} / ${obaChecklist.length}</small></div>
- <p class="tiny">仅在本机记录勾选，不进入学习备份。这里不接收证件，也不会向 Ahpra 提交。请按个人页面逐项核对。</p>
- <div class="oba-list">${obaChecklist.map(([id,title,note])=>`<label><input type="checkbox" name="obaCheck" value="${id}" ${done.has(id)?'checked':''}><span><b>${enc(title)}</b><small>${enc(note)}</small></span></label>`).join('')}</div>
- <h3>官方材料说明</h3>
- ${ref('NMBA · Portfolio 文件与审核','port')}
- ${ref('Ahpra · 可认证人员与声明格式','cert')}
- ${ref('Ahpra · 翻译资质与提交要求','tr')}
- ${ref('Ahpra · 官方登录入口（建议用电脑）','login')}
- ${btn('下一步　MCQ 报名与期限 '+ic('go',16),'oba','soft full','exam')}`;
- const exam=`<h3>从 Portfolio 到考试</h3>
- <p>按 Stream B 路径，先完成 Orientation Part 1 与 Portfolio。等 IQNM 页面确认可进入 MCQ 后，再通过页面链接到 Pearson VUE 报名缴费。RN 的 MCQ 使用 NCLEX-RN。</p>
- <p class="warning"><b>官方对 180 天的表述有差异</b><br>NMBA 问答写 Portfolio 建立后 180 天内完成考试。2026 年 7 月 7 日版 RN 手册第 6 页写 IQNM 页面进入 MCQ 阶段后 180 天内完成报名。请尽早向 Ahpra 确认本人起算日和要完成的动作，安排时给实际考试留足时间。</p>
- ${ref('NMBA · MCQ 问答与 180 天说明','mcq')}
- ${ref('NMBA · RN 页面和考生手册（页末）','rn')}
- <h3>ATT 与考试日期</h3><p>Ahpra 确认考试资格后，Pearson VUE 会发出考试授权通知（ATT）。按手册第 9 页，通常要在授权日起 90 天内预约并参加考试，务必核对通知中的起止日期。不要把两个期限相加。</p>
- <p>MCQ 通过后还有澳洲现场 OSCE。后续注册需另满足英语等要求。本站用于 MCQ 读题和判断训练，不办理注册，不预测考试结果。</p>
- ${btn('用英文询问期限 '+ic('go',16),'oba','soft full','ask')}
- ${ref('NMBA · Self-check 后各阶段','steps')}
- ${ref('NMBA · OSCE 与后续时间要求','osce')}
- ${ref('NMBA · 注册申请','reg')}
- ${ref('NMBA · 英语标准','eng')}`;
- const ask=`<h3>询问 Portfolio 和 MCQ 截止日</h3>
- <p>先核对个人通知。若期限不明确，可自行把下面的英文贴到 Ahpra 官方咨询表。类别可选 <span lang="en">IQNM OBA model</span>，职业选 <span lang="en">Nurse</span>。</p>
- <textarea id="oba-text" class="eng" lang="en" readonly rows="10" aria-label="询问期限的英文模板">${enc(obaMessage)}</textarea>
- ${btn('复制英文','copyOba','soft full')}
- <p class="tiny">仅复制文字，不会自动发送。请只在官方渠道填写所需个人信息。</p>
- ${ref('Ahpra · 在线咨询表','contact')}`;
- openSheet('澳洲 OBA · RN',`<div class="prose oba-panel">
- ${tabs([['list','材料核对'],['exam','报名期限'],['ask','英文询问']],tab,'oba')}
- ${tab==='exam'?exam:tab==='ask'?ask:list}
- <p class="tiny">依据公开信息整理 · 2026 年 12 月核对。请以个人通知及官方后续更新为准。</p></div>`,'oba');
-}
-function showObaLink(){
- if(location.hash!=='#oba')return;
- try{const url=new URL(location.href);url.hash='';history.replaceState(history.state,'',url)}catch{}
- obaPanel();
-}
-
 function sources(){
  openSheet('考纲、样题与出处',`<div class="prose">
  <h3>2026 NCLEX-RN 考纲</h3><p>现行版本适用于 2026 年 4 月 1 日至 2029 年 3 月 31 日。按八类 Client Needs 组织 80 道专项题，另有 96 道系统情境题、两组各 6 问的连续病例。</p>
@@ -1280,11 +1186,7 @@ function sources(){
  ${link('2026 RN Test Plan · 官方 PDF','https://www.nclex.com/files/2026_rn_test-plan.pdf')}
  ${link('官方公开样题与考试预览 · Sample Pack','https://www.nclex.com/prepare.page')}
  ${link('NCSBN · 临床判断测量模型','https://www.nclex.com/clinical-judgment-measurement-model.page')}
- <h3>澳洲 OBA · 注册护士</h3><p>RN 的 MCQ 采用 NCLEX-RN。这里提供英文读题和临床判断练习，后续的 OSCE 为独立的临床考试。本站为独立备考工具，未获 NMBA 或 Ahpra 认可。</p>
- ${btn(ic('list',18)+' Portfolio 清单与报名期限','oba','soft full','list')}
- ${link('NMBA · RN 考试信息与手册',obaSources.rn)}
- ${link('NCSBN · 自适应考试与判定规则',obaSources.cat)}
- ${link('NCLEX · Ahpra 考生专用流程图（2026 PDF）','https://www.nclex.com/files/2026_nclex_info_flyer_aphra.pdf')}
+ ${link('NCSBN · 自适应考试与判定规则','https://www.nclex.com/computerized-adaptive-testing.page')}
  <h3>原创题库与计分</h3><p>本站为独立中文学习工具，未获 NCSBN 背书。所有情境、设问组合、选项、解析和例句均为学习用途原创编写，非官方真题。逐题参考链接在提交后显示，避免提前提示判断方向。</p>
  <p>共 188 道临床题（152 道单选、36 道多选）。12 种计算类型各 8 组模拟数据，共 96 道换数练习，合计 284 个独立题号。训练计分每题 1 分，多选须全选对且不误选。数值题按题设精度比较数值。本练习不模拟官方部分计分、自适应考试或预测通过率。</p>
  <p>首页首次正确率以各题首次提交为准。综合练习优先未做，其次待复习，最后已答对。「快速练 5 题」首次为入门组合。连续病例按时间顺序逐问展开，复习时只显示截至该步的资料。</p>
@@ -1384,7 +1286,7 @@ function catalogResults(){
  return `<p class="fine">${hits.length?'匹配 '+hits.length+' 个关键词。打开自己的原文件，按下方数字定位。':'索引里没有匹配的关键词，试试中英文名称或更短的词。'}</p>${alerts.map(cautionBlock).join('')}${cards}${hits.length>catalogMax?btn('查看更多','moreCatalog','soft full'):''}`;
 }
 function showCatalog(){
- if(!catalog)return openSheet('私人资料索引',`<div class="prose"><h3>把课后复盘和自己的资料对应起来</h3><p>选择随私人指南提供的索引 JSON 文件。导入后会在每课完成时显示对应的 PDF 页码和 Excel 行号。也可以输入中英文关键词查找。</p><p>此功能完全可选。无需上传 PDF、Excel 或答题记录。索引只保存在当前浏览器，换设备后要单独导入。</p><div class="rowactions">${btn('暂不导入','close','soft')}${btn('选择索引文件','loadCatalog','primary')}</div></div>`,'catalogInfo');
+ if(!catalog)return openSheet('私人资料索引',`<div class="prose"><h3>把课后复盘和自己的资料对应起来</h3><p>选择保存在设备上的学习资料索引 JSON 文件。导入后会在每课完成时显示对应的 PDF 页码和 Excel 行号。也可以输入中英文关键词查找。</p><p>此功能完全可选。无需上传 PDF、Excel 或答题记录。索引只保存在当前浏览器，换设备后要单独导入。</p><div class="rowactions">${btn('暂不导入','close','soft')}${btn('选择索引文件','loadCatalog','primary')}</div></div>`,'catalogInfo');
  if(view==='quiz'&&!currentAttempt())return;
  catalogQuery='';catalogMax=12;
  openSheet('查私人资料',`<label class="search"><span>${ic('search',18)}</span><input type="search" id="catalog-query" aria-label="检索自己的资料" placeholder="中英文关键词或药名" maxlength="64" autocomplete="off"></label><div id="catalog-results">${catalogResults()}</div>`,'catalog');
@@ -1577,8 +1479,6 @@ function tap(action,v,b,event){
  case 'go':if(v==='errors'){s.resultTab='todo';errorFilter=''}go(v);break;
  case 'close':closeSheet();editCard=null;cardSource=null;break;
  case 'sources':sources();break;
- case 'oba':obaPanel(v||'list');break;
- case 'copyOba':copyText('#oba-text','英文已复制');break;
  case 'settings':settings();break;
  case 'textScale':s.textScale=Number(v);save();render(true);settings();break;
  case 'export':backup();break;
@@ -1715,7 +1615,6 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target;
- if(el.name==='obaCheck'&&sheetState==='oba')return setObaCheck(el);
  switch(el.id){
  case 'category':s.cat=el.value;limitWords=24;save();render(true);break;
  case 'err-filter':errorFilter=el.value;render(true);break;
@@ -1793,5 +1692,4 @@ if(!isFile){
  try{history.replaceState({book:true,page:view,round:s.run?.id,summary:s.summary?.id},'')}catch{}
 }
 render();
-showObaLink();window.addEventListener('hashchange',showObaLink);
 })();
